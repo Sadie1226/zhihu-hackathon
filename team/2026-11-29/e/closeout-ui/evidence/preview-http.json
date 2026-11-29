@@ -1,0 +1,34 @@
+{
+  "kind": "standalone preview HTTP only",
+  "checks": [
+    {
+      "path": "/",
+      "status": 200,
+      "type": "text/html"
+    },
+    {
+      "path": "/preview.js",
+      "status": 200,
+      "type": "javascript"
+    },
+    {
+      "path": "/preview.css",
+      "status": 200,
+      "type": "text/css"
+    },
+    {
+      "path": "/assets/a5-v25/home/mail.png",
+      "status": 200,
+      "type": "image/png"
+    },
+    {
+      "path": "/assets/a5-v25/kanshan-journal-complete-v1.woff2",
+      "status": 200,
+      "type": "font/woff2"
+    }
+  ],
+  "noApiGet": true,
+  "noApiWrite": true,
+  "noDatabaseImported": true,
+  "browser": "not run by this script"
+}

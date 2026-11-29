@@ -1,0 +1,7 @@
+{
+  "font": "public/assets/a5-v25/kanshan-journal-complete-v1.woff2",
+  "checked": 119,
+  "covered": 119,
+  "missing": [],
+  "scope": "cmap coverage; not browser rasterization"
+}
