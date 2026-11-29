@@ -65,7 +65,7 @@ try {
     const bounds = await dialog.evaluate(node => ({ scroll:node.scrollWidth, width:node.clientWidth, rect:node.getBoundingClientRect().toJSON() }))
     assert(bounds.scroll <= bounds.width + 1, JSON.stringify(bounds))
     assert(bounds.rect.x >= 0 && bounds.rect.right <= width, JSON.stringify(bounds))
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('dialog'),'::backdrop').backdropFilter.includes('blur')),true)
+    assert.equal(await dialog.evaluate(node => getComputedStyle(node,'::backdrop').backdropFilter.includes('blur')),true)
     await page.keyboard.press('Escape')
     await dialog.waitFor({state:'detached'})
     await page.reload()

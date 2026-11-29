@@ -223,7 +223,7 @@ export default function JournalPreview(viewProps: PreviewProps = {}) {
   return <>
     <div style={{ padding: '12px 16px', background: '#eadcc6', color: '#493c30', font: '16px/1.6 "Microsoft YaHei",sans-serif' }}>
       <label htmlFor="e7-case">本地验收场景：</label>
-      <select id="e7-case" value={scenario} onChange={event => setScenario(event.target.value)} style={{ minHeight: 44, font: 'inherit' }}>
+      <select id="e7-case" value={scenario} onChange={event => setScenario(event.target.value)} style={{ minHeight: 44, maxWidth: '100%', font: 'inherit' }}>
         <option value="normal">正常</option>
         <option value="read-error">E9：已读首次保存失败，重试恢复</option>
         <option value="review">E7 修补：来源、归来话重试与发件状态</option>
