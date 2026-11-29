@@ -185,6 +185,24 @@ test('B6 duplicate basedOnFindId reuses the waiting invitation', t => {
   assert.equal(db.prepare('SELECT COUNT(*) n FROM invitation').get().n, 1)
 })
 
+test('B6 same-Find retry reuses one invitation across gone_alone and replied states', t => {
+  const { db, session, trip } = setup(t)
+  const store = createInvitationStore(db, { now: () => new Date(at) })
+  const first = store.create('dog-owner', session, { basedOnFindId: 'find-1' })
+  assert.ok('invitation' in first)
+  // 邀请之后这只狗又出发 → 该邀请进入 gone_alone。
+  trip('trip-after-invite', 'running', 'dog-owner', '2026-11-20T02:00:00Z')
+  assert.equal(db.prepare('SELECT state FROM v_invitation_state WHERE invitation_id=?').get(first.invitation.id).state, 'gone_alone')
+  assert.deepEqual(store.create('dog-owner', session, { basedOnFindId: 'find-1' }), first)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM invitation').get().n, 1)
+  // 主人回应 → 该邀请进入 replied。
+  db.prepare('INSERT INTO reply(id,invitation_id,text,created_at) VALUES(?,?,?,?)')
+    .run('reply-on-invite', first.invitation.id, '好呀，等我拍给你', '2026-11-20T03:00:00Z')
+  assert.equal(db.prepare('SELECT state FROM v_invitation_state WHERE invitation_id=?').get(first.invitation.id).state, 'replied')
+  assert.deepEqual(store.create('dog-owner', session, { basedOnFindId: 'find-1' }), first)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM invitation').get().n, 1)
+})
+
 test('B6 same-Find retry still reads back the waiting invitation when capacity is full', t => {
   const { db, session } = setup(t)
   const store = createInvitationStore(db, { now: () => new Date(at) })
