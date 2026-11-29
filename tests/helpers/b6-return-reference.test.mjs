@@ -10,7 +10,7 @@ const { createInvitationStore } = await fromCheckout('app/(b)/b6-invitations.ts'
 const { createTripService } = await fromCheckout('lib/trips/service.ts')
 const { mailboxDatabase, ownedDog } = await fromCheckout('tests/helpers/mailbox-fixtures.mjs')
 
-test('reference B6: concurrent waiting retries reuse, including at capacity, while terminal invitation replay is unbound', async t => {
+test('reference B6: same-Find retries reuse across waiting and terminal states, including at capacity', async t => {
   const { db, path } = mailboxDatabase(t)
   const { id: dogId, sessionId } = ownedDog(db, 'b6-reference-dog')
   const startAt = '2026-11-27T01:00:00.000Z'
@@ -49,13 +49,16 @@ test('reference B6: concurrent waiting retries reuse, including at capacity, whi
   const next = createTripService(db, { now: () => new Date(later) })
   next.start(next.create(dogId, sessionId, 'auto').id, sessionId)
   assert.equal(db.prepare('SELECT state FROM v_invitation_state WHERE invitation_id=?').get(a.invitation.id).state, 'gone_alone')
+  const beforeReplay = db.prepare('SELECT count(*) n FROM invitation').get().n
   const after = createInvitationStore(db, { now: () => new Date(later) }).create(dogId, sessionId, { basedOnFindId: 'source' })
-  assert.notEqual(after.invitation.id, a.invitation.id)
-  console.log('B6 gap reproduced: same source after gone_alone can create another row')
+  assert.equal(after.invitation.id, a.invitation.id)
+  assert.equal(db.prepare('SELECT count(*) n FROM invitation').get().n, beforeReplay)
+  console.log('B6 cross-state: same source after gone_alone still reuses the original row')
   db.prepare('INSERT INTO reply(id,invitation_id,text,created_at) VALUES(?,?,?,?)')
-    .run('control-reply', after.invitation.id, '离线回应', later)
-  assert.equal(db.prepare('SELECT state FROM v_invitation_state WHERE invitation_id=?').get(after.invitation.id).state, 'replied')
+    .run('control-reply', a.invitation.id, '离线回应', later)
+  assert.equal(db.prepare('SELECT state FROM v_invitation_state WHERE invitation_id=?').get(a.invitation.id).state, 'replied')
   const afterReply = createInvitationStore(db, { now: () => new Date(later) }).create(dogId, sessionId, { basedOnFindId: 'source' })
-  assert.notEqual(afterReply.invitation.id, after.invitation.id)
-  console.log('B6 gap reproduced: same source after replied can create another row')
+  assert.equal(afterReply.invitation.id, a.invitation.id)
+  assert.equal(db.prepare('SELECT count(*) n FROM invitation').get().n, beforeReplay)
+  console.log('B6 cross-state: same source after replied still reuses the original row')
 })

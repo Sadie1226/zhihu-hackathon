@@ -94,6 +94,18 @@ export function createInvitationStore(db: DatabaseSync, options: { now?: () => D
           if (!source) conflict('这条发现不在这只狗的经历里')
         }
 
+        // 同一条 Find 是一次稳定意图关联（find → trip → intent），邀请按它持久认定。
+        // 回读同源任意状态的邀请（waiting / gone_alone / replied），再判断容量：
+        //   - 容量满时同源重试仍须幂等，不能变成 wentAlone；
+        //   - 邀请进入 gone_alone / replied 后重放同一意图也不得再新增一行。
+        // 只有新意图（新的 basedOnFindId 或无源邀请）才受三条上限约束。
+        if (basedOnFindId !== null) {
+          const duplicate = db.prepare(`SELECT i.* FROM invitation i
+            WHERE i.dog_id = ? AND i.based_on_find_id = ?
+            ORDER BY i.created_at DESC, i.id DESC LIMIT 1`).get(dogId, basedOnFindId) as InvitationRow | undefined
+          if (duplicate) return { invitation: dto(duplicate) }
+        }
+
         const waiting = Number(db.prepare(
           "SELECT COUNT(*) AS n FROM v_invitation_state WHERE dog_id = ? AND state = 'waiting'",
         ).get(dogId)!.n)
@@ -105,14 +117,6 @@ export function createInvitationStore(db: DatabaseSync, options: { now?: () => D
             ORDER BY t.started_at DESC, t.seq DESC LIMIT 1`).get(dogId, sessionId) as { id: string } | undefined
           if (!last) return conflict('还没有真实出行，不能先说它自己去了')
           return { wentAlone: true, tripId: last.id }
-        }
-
-        if (basedOnFindId !== null) {
-          const duplicate = db.prepare(`SELECT i.* FROM invitation i
-            JOIN v_invitation_state v ON v.invitation_id = i.id
-            WHERE i.dog_id = ? AND i.based_on_find_id = ? AND v.state = 'waiting'
-            ORDER BY i.created_at DESC, i.id DESC LIMIT 1`).get(dogId, basedOnFindId) as InvitationRow | undefined
-          if (duplicate) return { invitation: dto(duplicate) }
         }
 
         const text = invitationText(source)
