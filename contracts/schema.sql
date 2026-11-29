@@ -209,7 +209,8 @@ CREATE TABLE snapshot (
                               CHECK (json_valid(recent_trips)
                                      AND json_array_length(recent_trips) <= 3),
 
-  -- d 写。当前在等什么，人话一句，如「等一条围巾的回音」。可为空。
+  -- d 写。当前在等什么，使用受控类别模板，如「等一份礼物的回音」。可为空。
+  -- 不拼接具体礼物名或主人原话，私人内容不进入公开快照。
   waiting_for         TEXT,
 
   created_at          TEXT    NOT NULL,
