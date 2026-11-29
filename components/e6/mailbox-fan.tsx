@@ -35,10 +35,8 @@ export function MailboxFan({ rows, dogId, peerLabel, onOpen }: {
             <strong>{letterTitle(item, dogId)}</strong>
             <span>{letterState(item)}</span>
           </button>
-          <div className={s.footer}>
-            {selected && allowed && <button type="button" className={s.open} onClick={() => onOpen(item)}>拆开看看</button>}
-            {!allowed && <p className={s.hint}>还在路上，到达后再拆开。</p>}
-          </div>
+          {selected && allowed && <button type="button" className={s.open} onClick={() => onOpen(item)}>拆开看看</button>}
+          {!allowed && <p className={s.pendingHint}>还在路上，到达后再拆开。</p>}
         </article>
       })}</div>
     </section>)}
