@@ -58,10 +58,12 @@ function looksLikeUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * 在给定 db 上写入一条回应；同一来源重复提交返回库中真实记录（duplicate）。
- * 不碰会话、不碰 fs —— 便于用临时库直接单测幂等语义。
+ * 在调用方已开启的写事务内写一条回应；本函数不自开、不提交、不回滚事务。
+ * 同一来源重复提交返回库中真实记录（duplicate），首次内容不被覆盖。
+ * SQLite 的约束冲突只会让该条 INSERT 失败、不会使整个事务失效；只在目标来源
+ * 唯一键上吸收冲突，其它异常原样抛出交给调用方决定（不把外键/CHECK 错误当成功）。
  */
-export function writeReply(
+export function writeReplyInTransaction(
   db: DatabaseSync,
   input: WriteReplyInput,
   deps: WriteReplyDeps = {},
@@ -69,8 +71,6 @@ export function writeReply(
   const { source, text, photoUrl } = input
   const id = deps.newId?.() ?? `r_${randomUUID().replace(/-/g, '')}`
   const createdAt = (deps.now?.() ?? new Date()).toISOString()
-
-  db.exec('BEGIN IMMEDIATE')
   try {
     db.prepare(
       `INSERT INTO reply (id, exchange_id, invitation_id, text, photo_url, created_at)
@@ -88,18 +88,37 @@ export function writeReply(
       db.prepare('UPDATE exchange SET replied_at = ? WHERE id = ? AND replied_at IS NULL')
         .run(createdAt, source.id)
     }
-    db.exec('COMMIT')
     const row = db.prepare('SELECT * FROM reply WHERE id = ?').get(id) as ReplyCore
     return { kind: 'created', reply: replyDto(row) }
   } catch (error) {
-    db.exec('ROLLBACK')
     if (looksLikeUniqueViolation(error)) {
-      // 只把目标来源的唯一约束当幂等重放；其它约束失败一律不当成功。
       const column = source.kind === 'exchange' ? 'exchange_id' : 'invitation_id'
       const existing = db.prepare(`SELECT * FROM reply WHERE ${column} = ?`).get(source.id) as
         ReplyCore | undefined
       if (existing) return { kind: 'duplicate', reply: replyDto(existing) }
     }
+    throw error
+  }
+}
+
+/**
+ * 在给定 db 上写入一条回应；同一来源重复提交返回库中真实记录（duplicate）。
+ * 不碰会话、不碰 fs —— 便于用临时库直接单测幂等语义。
+ * 保留原有自开事务语义（既有 B6-13 测试依赖）；新代码路径改用 writeReplyInTransaction。
+ */
+export function writeReply(
+  db: DatabaseSync,
+  input: WriteReplyInput,
+  deps: WriteReplyDeps = {},
+): WriteReplyResult {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = writeReplyInTransaction(db, input, deps)
+    if (result.kind === 'failed') return { kind: 'failed' }
+    db.exec('COMMIT')
+    return result
+  } catch {
+    db.exec('ROLLBACK')
     return { kind: 'failed' }
   }
 }
