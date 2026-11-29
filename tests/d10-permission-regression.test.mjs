@@ -17,21 +17,26 @@
  * ═══════════════════════════════════════════════════════════════════
  * 【2026-11-29 策略变更 · 必读】
  *
- * 用户已批准**真实可操作屏蔽**（`DECISIONS.md` 11-29 条、A 的补漏请求）：
+ * 用户已批准**真实可操作屏蔽**（`DECISIONS.md` 11-29 条、A 的补漏请求、A 的
+ * 十项答复 `1129-a-给D-说明-屏蔽十项缺口批准与责任边界-v1.md`）：
  *   屏蔽后不再显示该伙伴的来信、礼物、等待提示、回应正文/照片、手账与未读计数，
  *   并阻止新相遇、新互寄、新回应。**历史行不删、不改原正文/时间。**
  *
- * 于是本文件里标了 `【旧策略取证】` 的两条，**断言的是变更前的行为**：
- *   · 在途的信照样投递
- *   · 已送达的信仍可读、可点开、可回
+ * A 明确区分了两条**不是同一条规则**，不能一起反向改写：
  *
- * 这两条**不是新策略的通过项**。新策略落地后，它们要按新规则**反向改写**
- * （应拒 / 应隐藏），不是删掉——删掉就丢了「旧行为曾经是什么」的记录。
- * A 已明确：旧测试只证明旧行为，不能作为新屏蔽策略通过门禁（见 D 请求
- * 「D旧测试对此只证明旧行为」）。
+ *   A. 内部在途投递 —— **允许继续完成**。已在路上的那件仍然会落到收件狗的第 N 趟，
+ *      `exchange.delivered_at` 照常写入。这是写入侧的一致性，不是可见性。
+ *      → 本文件第一条断言它，**保留在门禁内**。它只查库里的 `delivered_at`，
+ *        不经过任何读取过滤，所以 A 的过滤落地后它仍然为真。
  *
- * 届时做法：保留本文件作为旧策略档案（可移到 `tests/legacy/` 或改名带 `legacy`），
- * 另外新增新策略用例，不要在同一文件里把断言方向原地翻转 —— 那样两份证据都看不清。
+ *   B. 屏蔽后仍可读 / 可点开 / 可回 —— **新策略下不再成立**。A 原话：「不能把
+ *      『内部继续投递』和『屏蔽后仍可读可回』混为同一条规则而全部反向改写。」
+ *      → 这条已移出本文件，存为 `tests/legacy/d10-block-prepolicy-archive.test.mjs`。
+ *        `npm test` 只跑 `tests/*.test.mjs`（顶层），legacy 目录不进当前门禁。
+ *        **不要把它搬回来、也不要在这里重写一遍。**
+ *
+ * 新策略的通过项由 A 的读取过滤落地后另行新增，不与本文件混写 —— 否则两份证据
+ * 都看不清各自在证明什么。
  * ═══════════════════════════════════════════════════════════════════
  */
 
@@ -47,7 +52,6 @@ const GIFT = {
   kind: 'gift', giftName: '一小卷灰蓝色的毛线', note: '天气要冷了',
   imagePath: null, sourceFindId: null, sourceMode: null,
 }
-const MESSAGE = { kind: 'co_owner_message', message: '楼下的桂花开了，你那边闻得到吗' }
 
 /** 把一对狗设成互相拉黑。表里一对只存一行（dog_a < dog_b），store 按无序对查两个方向。 */
 function blockPair(db, a = 'dog_a', b = 'dog_b', at = '2026-11-23T00:00:00Z') {
@@ -82,7 +86,12 @@ function notFound(error) {
   return true
 }
 
-test('【旧策略取证】拉黑发生在路上之后：在途的信照样投递（非新策略通过项）', async (t) => {
+/**
+ * A 的答复：内部在途投递**允许继续完成**，但屏蔽后不能再出现在读链/页面/提示中。
+ * 本条只钉「投递记录照常写」，**不钉可见性** —— 可见性是新策略的读取过滤，
+ * 由 A 实现、另立用例。两条混在一起会互相掩盖：投递成功 ≠ 用户应该看得到。
+ */
+test('拉黑发生在路上之后：内部投递仍按原计划完成（只证投递记录，不证可见性）', async (t) => {
   const { db } = mailboxDatabase(t)
   const sender = ownedDog(db, 'dog_a')
   const receiver = ownedDog(db, 'dog_b')
@@ -101,35 +110,6 @@ test('【旧策略取证】拉黑发生在路上之后：在途的信照样投�
   // 钉住结果：它真的落地了，不是「投了但没写」。
   const row = db.prepare('SELECT delivered_at FROM exchange WHERE id = ?').get(sent.id)
   assert.ok(row.delivered_at, '投递应当写入 delivered_at')
-})
-
-test('【旧策略取证】拉黑之后：已送达的信收件方仍然读得到、仍然能回（非新策略通过项）', async (t) => {
-  const { db } = mailboxDatabase(t)
-  const sender = ownedDog(db, 'dog_a')
-  const receiver = ownedDog(db, 'dog_b')
-
-  const sent = await send(db, sender.cookie, { fromDog: 'dog_a', toDog: 'dog_b', kind: 'co_owner_message', payload: MESSAGE }, 'send-1')
-  tripOnce(db, receiver, '2026-11-24T10:00:00Z')
-
-  blockPair(db)
-
-  // 读：收件箱里还在不在？
-  const inbox = readInbox(db, 'dog_b', receiver.sessionId, 'all').exchanges
-  assert.deepEqual(inbox.map((row) => row.id), [sent.id], '拉黑后已送达的信仍然出现在收件箱')
-
-  // 已读：能不能点开？
-  const read = markExchangeRead(db, sent.id, receiver.sessionId)
-  assert.equal(read.id, sent.id, '拉黑后仍然可以点开')
-
-  // 回应：能不能回？（writeReply 自身不带 sessionId，归属守卫在 HTTP 层，
-  // 见 app/(b)/api/replies/route.ts 的 sourceProblem；d7/d9 已用真 HTTP 验过第三人 404。
-  // 这里只关心「拉黑」这一个条件，所以直接写。）
-  const reply = writeReply(db, { source: { kind: 'exchange', id: sent.id }, text: '闻得到，风是从你那边来的', photoUrl: null })
-  assert.equal(reply.reply.exchangeId, sent.id, '拉黑后仍然可以回应')
-
-  // 寄件方那边看不看得到回音？
-  const outbox = db.prepare('SELECT replied_at FROM exchange WHERE id = ?').get(sent.id)
-  assert.ok(outbox.replied_at, '寄件方仍然看得到这条已有回音')
 })
 
 test('权限矩阵：别人的箱读不到、别人的信点不开', async (t) => {
