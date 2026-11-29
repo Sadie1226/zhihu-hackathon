@@ -46,10 +46,12 @@ export async function handleMailboxRequest(
   request: Request, target: MailboxRequest, getDatabase: () => DatabaseSync,
 ): Promise<Response> {
   try {
-    const sessionId = resolveAuthContext(request, getDatabase)?.ownerId
-    if (!sessionId || (target.action !== 'outbox' && !validMailboxId(target.id))) {
+    const db = getDatabase()
+    const auth = resolveAuthContext(request, db)
+    if (!auth || (target.action !== 'outbox' && !validMailboxId(target.id))) {
       throw new TripError('NOT_FOUND', '这条记录不在这里')
     }
+    const sessionId = auth.ownerId
     const url = new URL(request.url)
     switch (target.action) {
       case 'inbox': {
@@ -57,16 +59,16 @@ export async function handleMailboxRequest(
         if (filter !== 'onTheWay' && filter !== 'arrived' && filter !== 'all') {
           return conflict('filter 应为 onTheWay、arrived 或 all')
         }
-        return Response.json(readInbox(getDatabase(), target.id, sessionId, filter), { headers })
+        return Response.json(readInbox(db, target.id, sessionId, filter), { headers })
       }
       case 'outbox': {
         const fromDog = singleQuery(url, 'from_dog')
         if (!validMailboxId(fromDog)) return conflict('from_dog 应为一个非空狗 ID')
-        return Response.json(readOutbox(getDatabase(), fromDog, sessionId), { headers })
+        return Response.json(readOutbox(db, fromDog, sessionId), { headers })
       }
       case 'read':
         await validateReadRequest(request, url)
-        return Response.json({ exchange: markExchangeRead(getDatabase(), target.id, sessionId) }, { headers })
+        return Response.json({ exchange: markExchangeRead(db, target.id, sessionId, { request, auth }) }, { headers })
     }
   } catch (error) {
     if (error instanceof TripError) {

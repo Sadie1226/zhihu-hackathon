@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Exchange, ExchangeKind, ExchangePayload, ExchangesResponse, ProvenanceFields } from '../../contracts/types.ts'
+import { resolveAuthContext } from '../auth/session.ts'
+import type { AuthContext } from '../auth/session.ts'
 import { TripError } from '../trips/service.ts'
 
 export type InboxFilter = 'onTheWay' | 'arrived' | 'all'
@@ -116,12 +118,23 @@ export function isWaitingForReply(exchange: Exchange): boolean {
 }
 
 /** Called after E opens a single delivered exchange. The lock covers authorization and the returned row. */
-export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string): Exchange {
+export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string,
+  authorization?: { request: Request; auth: AuthContext }): Exchange {
   db.exec('BEGIN IMMEDIATE')
   try {
+    // HTTP supplies its original Request and initial identity. Recheck only after
+    // acquiring this write lock: body parsing and lock waits may outlive a session.
+    // The optional scope keeps the trusted in-process legacy API compatible.
+    if (authorization) {
+      const current = resolveAuthContext(authorization.request, db)
+      const initial = authorization.auth
+      if (!current || current.ownerId !== initial.ownerId || current.ownerId !== sessionId ||
+          current.tokenHash !== initial.tokenHash || current.namespace !== initial.namespace) return missing()
+    }
     const select = db.prepare(`SELECT ${columns} FROM exchange e JOIN dog d ON d.id = e.to_dog
-      WHERE e.id = ? AND d.session_id = ?`)
-    const row = select.get(id, sessionId) as StoredExchange | undefined
+      WHERE e.id = ? AND d.session_id = ?${authorization ? ' AND d.owner_id = ?' : ''}`)
+    const args = authorization ? [id, sessionId, authorization.auth.ownerId] : [id, sessionId]
+    const row = select.get(...args) as StoredExchange | undefined
     if (!row) return missing()
     if (row.deliveredAt === null) throw new TripError('CONFLICT', '这封来信还在路上')
 
@@ -129,7 +142,7 @@ export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string
       db.prepare(`UPDATE exchange SET read_at = ?
         WHERE id = ? AND read_at IS NULL AND delivered_at IS NOT NULL`).run(new Date().toISOString(), id)
     }
-    const exchange = toExchange(row.readAt === null ? select.get(id, sessionId) as StoredExchange : row)
+    const exchange = toExchange(row.readAt === null ? select.get(...args) as StoredExchange : row)
     db.exec('COMMIT')
     return exchange
   } catch (error) {
