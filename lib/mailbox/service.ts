@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Exchange, ExchangeKind, ExchangePayload, ExchangesResponse, ProvenanceFields } from '../../contracts/types.ts'
 import { resolveAuthContext } from '../auth/session.ts'
 import type { AuthContext } from '../auth/session.ts'
+import { blockedPair, closeoutDatabase } from '../closeout/access.ts'
 import { TripError } from '../trips/service.ts'
 
 export type InboxFilter = 'onTheWay' | 'arrived' | 'all'
@@ -44,7 +45,7 @@ function provenance(payload: Record<string, unknown>): ProvenanceFields {
   return fields
 }
 
-function decodePayload(kind: ExchangeKind, json: string): ExchangePayload {
+export function decodeMailboxPayload(kind: ExchangeKind, json: string): ExchangePayload {
   const value: unknown = JSON.parse(json)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidPayload()
   const payload = value as Record<string, unknown>
@@ -65,7 +66,7 @@ function decodePayload(kind: ExchangeKind, json: string): ExchangePayload {
 }
 
 function toExchange(row: StoredExchange): Exchange {
-  return { ...row, payload: decodePayload(row.kind, row.payload) }
+  return { ...row, payload: decodeMailboxPayload(row.kind, row.payload) }
 }
 
 const inboxStatus = {
@@ -136,6 +137,7 @@ export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string
     const args = authorization ? [id, sessionId, authorization.auth.ownerId] : [id, sessionId]
     const row = select.get(...args) as StoredExchange | undefined
     if (!row) return missing()
+    if (closeoutDatabase(db) && blockedPair(db, row.fromDog, row.toDog)) return missing()
     if (row.deliveredAt === null) throw new TripError('CONFLICT', '这封来信还在路上')
 
     if (row.readAt === null) {

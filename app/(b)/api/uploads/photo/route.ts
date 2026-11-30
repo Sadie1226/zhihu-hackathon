@@ -1,10 +1,12 @@
 // 目标位置：app/(b)/api/uploads/photo/route.ts
 // route group 不改变对外 URL：POST /api/uploads/photo。真实格式/扩展名/MIME 由字节决定。
 // 落盘走 b6-photo 的 uploadDir()：本地 ./data/uploads，部署 UPLOAD_DIR 指向可写状态目录。
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { readSessionId } from '@/lib/auth/session'
 import { getDatabase } from '@/lib/db/index'
+import { resolveAuthContext } from '@/lib/auth/session'
+import { closeoutDatabase, sameAuth } from '@/lib/closeout/access'
 import {
   inspectPhoto, validatePhotoIntegrity, makePhotoUrl, uploadDir,
   MAX_PHOTO_BYTES, MAX_PHOTO_SIDE,
@@ -33,6 +35,21 @@ export async function POST(request: Request) {
   }
   const owned = db.prepare('SELECT 1 FROM dog WHERE session_id = ? LIMIT 1').get(sessionId)
   if (!owned) return fail(401, 'UNAUTHORIZED', '会话没有有效归属')
+  const closeout = closeoutDatabase(db)
+  const initial = closeout ? resolveAuthContext(request, db) : null
+  const live = () => {
+    const current = resolveAuthContext(request, db)
+    return !!initial && !!current && sameAuth(initial, current) &&
+      !!db.prepare('SELECT 1 FROM dog WHERE owner_id=? AND is_sample=0').get(current.ownerId)
+  }
+  if (closeout) {
+    const url = new URL(request.url)
+    const origin = request.headers.has('host') ? `${url.protocol}//${request.headers.get('host')}` : url.origin
+    if (!live() || request.headers.get('sec-fetch-site') === 'cross-site' ||
+        (request.headers.has('origin') && request.headers.get('origin') !== origin)) {
+      return fail(401, 'UNAUTHORIZED', '没有有效会话')
+    }
+  }
 
   let form: FormData
   try {
@@ -67,7 +84,14 @@ export async function POST(request: Request) {
   }
   const dir = uploadDir()
   await mkdir(dir, { recursive: true })
-  await writeFile(path.join(dir, name), full)
+  if (closeout && !live()) return fail(401, 'UNAUTHORIZED', '没有有效会话')
+  const target = path.join(dir, name)
+  await writeFile(target, full, { flag: 'wx' })
+  if (closeout && !live()) {
+    // Only this request's newly created random file is rolled back, never historical photos.
+    await unlink(target)
+    return fail(401, 'UNAUTHORIZED', '没有有效会话')
+  }
 
   // 写什么格式就返回什么 MIME；不把 jpeg/png 原字节伪装成 webp。
   return Response.json(

@@ -14,6 +14,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
+import { readPartnerBlock } from './block-contract.ts'
 import { assertSyncResult, pairKey, relationId } from './store.ts'
 import type {
   ExchangeRow,
@@ -96,11 +97,7 @@ export function createSqliteStore(db: DatabaseSync): SocialStore {
     },
 
     isBlocked(a, b) {
-      const [lo, hi] = pairKey(a, b)
-      const row = db
-        .prepare('SELECT is_blocked FROM relation WHERE dog_a = ? AND dog_b = ?')
-        .get(lo, hi) as { is_blocked: number } | undefined
-      return row !== undefined && Number(row.is_blocked) === 1
+      return readPartnerBlock(db, a, b) !== null
     },
 
     currentSeq(dogId) {

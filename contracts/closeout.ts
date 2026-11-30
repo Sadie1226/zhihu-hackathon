@@ -4,6 +4,12 @@ import type { Exchange, Message, PublicDogSummary, Relation, Reply, Trip } from 
 export type CloseoutExchange =
   | (Omit<Exchange, 'payload'> & { visibility: 'sealed'; payload?: never })
   | (Exchange & { visibility: 'arrived' | 'own-outgoing' })
+/** Transport compatibility: legacy/default8 responses remain valid during rollout. */
+export type MailboxExchange = Exchange | CloseoutExchange
+export type MailboxReadResponse = { exchanges: MailboxExchange[]; unread?: CloseoutUnread }
+export function sealedExchange(row: MailboxExchange): row is Extract<CloseoutExchange, { visibility: 'sealed' }> {
+  return 'visibility' in row && row.visibility === 'sealed'
+}
 
 export type ReplySource = { kind: 'exchange'; id: string } | { kind: 'invitation'; id: string }
 export type ReplyReadResponse = { source: ReplySource; reply: Reply | null }

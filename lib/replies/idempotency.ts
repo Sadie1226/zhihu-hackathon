@@ -33,6 +33,8 @@ export type WriteReplyInput = {
 export type WriteReplyDeps = {
   now?: () => Date
   newId?: () => string
+  /** A closeout adapter only; original single transaction owns this synchronous check. */
+  authorizeInTransaction?: () => void
 }
 
 export type WriteReplyResult =
@@ -72,6 +74,15 @@ export function writeReply(
 
   db.exec('BEGIN IMMEDIATE')
   try {
+    if (deps.authorizeInTransaction) {
+      deps.authorizeInTransaction()
+      const column = source.kind === 'exchange' ? 'exchange_id' : 'invitation_id'
+      const existing = db.prepare(`SELECT * FROM reply WHERE ${column} = ?`).get(source.id) as ReplyCore | undefined
+      if (existing) {
+        db.exec('COMMIT')
+        return { kind: 'duplicate', reply: replyDto(existing) }
+      }
+    }
     db.prepare(
       `INSERT INTO reply (id, exchange_id, invitation_id, text, photo_url, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -93,6 +104,7 @@ export function writeReply(
     return { kind: 'created', reply: replyDto(row) }
   } catch (error) {
     db.exec('ROLLBACK')
+    if (deps.authorizeInTransaction) throw error
     if (looksLikeUniqueViolation(error)) {
       // 只把目标来源的唯一约束当幂等重放；其它约束失败一律不当成功。
       const column = source.kind === 'exchange' ? 'exchange_id' : 'invitation_id'

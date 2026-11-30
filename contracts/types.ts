@@ -407,7 +407,7 @@ export interface Relation {
 export interface PublicDogSummary {
   id: Dog['id']
   name: Dog['name']
-  assembly: Assembly
+  assembly: import('./assembly.ts').StoredAssembly
   isSample: Dog['isSample']
 }
 

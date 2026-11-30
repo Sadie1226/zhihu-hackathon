@@ -2,6 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { resolveAuthContext } from '../auth/session.ts'
 import { TripError } from '../trips/service.ts'
 import { markExchangeRead, readInbox, readOutbox, validMailboxId } from './service.ts'
+import { closeoutDatabase } from '../closeout/access.ts'
+import { projectCloseoutExchange, readCloseoutInbox, readCloseoutOutbox } from '../closeout/read.ts'
 
 type MailboxRequest = { action: 'inbox' | 'read'; id: string } | { action: 'outbox' }
 const headers = { 'Cache-Control': 'no-store', Vary: 'Cookie' }
@@ -59,16 +61,20 @@ export async function handleMailboxRequest(
         if (filter !== 'onTheWay' && filter !== 'arrived' && filter !== 'all') {
           return conflict('filter 应为 onTheWay、arrived 或 all')
         }
-        return Response.json(readInbox(db, target.id, sessionId, filter), { headers })
+        return Response.json(closeoutDatabase(db) ? readCloseoutInbox(db, request, target.id, filter)
+          : readInbox(db, target.id, sessionId, filter), { headers })
       }
       case 'outbox': {
         const fromDog = singleQuery(url, 'from_dog')
         if (!validMailboxId(fromDog)) return conflict('from_dog 应为一个非空狗 ID')
-        return Response.json(readOutbox(db, fromDog, sessionId), { headers })
+        return Response.json(closeoutDatabase(db) ? readCloseoutOutbox(db, request, fromDog)
+          : readOutbox(db, fromDog, sessionId), { headers })
       }
-      case 'read':
+      case 'read': {
         await validateReadRequest(request, url)
-        return Response.json({ exchange: markExchangeRead(db, target.id, sessionId, { request, auth }) }, { headers })
+        const exchange = markExchangeRead(db, target.id, sessionId, { request, auth })
+        return Response.json({ exchange: closeoutDatabase(db) ? projectCloseoutExchange(exchange, 'in') : exchange }, { headers })
+      }
     }
   } catch (error) {
     if (error instanceof TripError) {

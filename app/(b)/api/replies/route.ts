@@ -6,6 +6,8 @@ import { getDatabase } from '@/lib/db/index'
 import { readSessionId } from '@/lib/auth/session'
 import { writeReply } from '@/lib/replies/idempotency'
 import { parseOwnPhotoUrl, uploadDir } from '../../b6-photo'
+import { closeoutDatabase } from '@/lib/closeout/access'
+import { handleCloseoutReply } from '@/lib/closeout/reply-submit'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,6 +52,8 @@ function uploadedFileExists(name: string): boolean {
 }
 
 export async function POST(request: Request) {
+  const candidateDb = getDatabase()
+  if (closeoutDatabase(candidateDb)) return handleCloseoutReply(request, candidateDb)
   const sessionId = readSessionId(request)
   if (!sessionId) return json({ code: 'UNAUTHORIZED', detail: '没有有效会话' }, 401)
 

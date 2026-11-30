@@ -1,4 +1,5 @@
-import type { Exchange, Find, Message, SourceMode, Trip } from '../../contracts/types.ts'
+import type { Exchange as FullExchange, Find, Message, SourceMode, Trip } from '../../contracts/types.ts'
+import { sealedExchange, type MailboxExchange as Exchange } from '../../contracts/closeout.ts'
 import { canOpen, letterState, letterTitle, safeSource } from '../e6/mailbox-model.ts'
 
 /**
@@ -48,12 +49,12 @@ export function mergeExchanges(
 
 /** 收件尚未投递：连标题都不显示，也不给拆信入口。 */
 export function isSealed(entry: JournalEntry): boolean {
-  return entry.direction === 'in' && entry.exchange.deliveredAt === null
+  return sealedExchange(entry.exchange) || (entry.direction === 'in' && entry.exchange.deliveredAt === null)
 }
 
 /** 只有收件人主动拆开已送达的信才允许写已读；发件人读自己的发件不写任何时间戳。 */
 export function shouldMarkRead(entry: JournalEntry): boolean {
-  return entry.direction === 'in' && entry.exchange.deliveredAt !== null && entry.exchange.readAt === null
+  return !sealedExchange(entry.exchange) && entry.direction === 'in' && entry.exchange.deliveredAt !== null && entry.exchange.readAt === null
 }
 
 /**
@@ -61,7 +62,7 @@ export function shouldMarkRead(entry: JournalEntry): boolean {
  * 保证业务标题与正文不会以任何形式进入 DOM。
  */
 export function entryBody(entry: JournalEntry): string | null {
-  if (isSealed(entry)) return null
+  if (isSealed(entry) || sealedExchange(entry.exchange)) return null
   const payload = entry.exchange.payload
   switch (payload.kind) {
     case 'gift': return payload.note
@@ -93,16 +94,16 @@ export function provenanceNote(mode: SourceMode | null | undefined): string {
 
 /** 封存收件不显示包括来源在内的内容。 */
 export function sourceNote(entry: JournalEntry): string | null {
-  if (isSealed(entry)) return null
+  if (isSealed(entry) || sealedExchange(entry.exchange)) return null
   const payload = entry.exchange.payload
   if (payload.kind !== 'gift' && payload.kind !== 'find') return null
   return provenanceNote(payload.sourceMode)
 }
 
 /** 只有当前狗已经收到的礼物才进「收到的礼物」，在路上的不提前露出名字。 */
-export function receivedGifts(inbox: readonly Exchange[], dogId: string): Exchange[] {
+export function receivedGifts(inbox: readonly Exchange[], dogId: string): FullExchange[] {
   return inbox
-    .filter(item => item.kind === 'gift' && item.toDog === dogId && item.deliveredAt !== null)
+    .filter((item): item is FullExchange => !sealedExchange(item) && item.kind === 'gift' && item.toDog === dogId && item.deliveredAt !== null)
     .sort((a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1))
 }
 
@@ -196,7 +197,7 @@ export function shouldRevealOnOpen(
   options: { revealOn: boolean; reducedMotion: boolean },
 ): boolean {
   if (!options.revealOn || options.reducedMotion) return false
-  return entry.direction === 'in' && entry.exchange.deliveredAt !== null && entry.exchange.readAt === null
+  return !sealedExchange(entry.exchange) && entry.direction === 'in' && entry.exchange.deliveredAt !== null && entry.exchange.readAt === null
 }
 
 
@@ -232,7 +233,7 @@ export function settleTripDetail(
 
 /** 只数已经送达、未读且未回应的收件；在路上和自己的发件不冒新消息。 */
 export function isNewIncoming(entry: JournalEntry): boolean {
-  return entry.direction === 'in' && entry.exchange.deliveredAt !== null &&
+  return !sealedExchange(entry.exchange) && entry.direction === 'in' && entry.exchange.deliveredAt !== null &&
     entry.exchange.readAt === null && entry.exchange.repliedAt === null
 }
 

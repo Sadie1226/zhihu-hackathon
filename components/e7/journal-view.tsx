@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import type { Exchange, PublicDogSummary, Reply, Trip } from '@/contracts/types'
+import type { PublicDogSummary, Reply, Trip } from '@/contracts/types'
+import { sealedExchange, type MailboxExchange as Exchange } from '@/contracts/closeout'
+import { BlockLetter, StoredReply, BLOCK_EVENT, isBlockEvent } from '../closeout/reading'
+import { accessDenied, authorizeOpen, unreadAfterOpen } from '../closeout/open-letter'
+import { InTransitLetter } from '../e-closeout'
 import { journalClient, type JournalClient } from './journal-client'
 import {
   entryBody,
@@ -45,6 +49,7 @@ type MailState = {
   inboxFailed: boolean
   outboxFailed: boolean
   error: string
+  unread: number | null
 }
 type Props = {
   dogId: string
@@ -65,7 +70,7 @@ const TABS: readonly [Tab, string][] = [
   ['gifts', '收到的礼物'],
 ]
 
-const EMPTY_MAIL: MailState = { phase: 'loading', inbox: [], outbox: [], inboxFailed: false, outboxFailed: false, error: '' }
+const EMPTY_MAIL: MailState = { phase: 'loading', inbox: [], outbox: [], inboxFailed: false, outboxFailed: false, error: '', unread: null }
 
 function messageOf(reason: unknown): string {
   return reason instanceof Error && reason.message ? reason.message : '暂时没读到，请稍后重新读取。'
@@ -100,6 +105,10 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   // 二级设置默认收起：一级阅读界面只留一个入口，不直接摆开关和说明。
   const [settingsOpen, setSettingsOpen] = useState(false)
   const readRequest = useRef<AbortController | null>(null)
+  const listRequest = useRef<AbortController | null>(null)
+  const peersRequest = useRef<AbortController | null>(null)
+  const tripsRequest = useRef<AbortController | null>(null)
+  const detailRequest = useRef<AbortController | null>(null)
 
   // 渐显是试样，用户可以关掉；关掉后这一封和以后的信都直接显示全文。
   useEffect(() => {
@@ -117,6 +126,7 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   // 旅途：只读历史出行，失败单独重试，不牵连来往与礼物。
   useEffect(() => {
     const controller = new AbortController()
+    tripsRequest.current = controller
     setTripPhase('loading'); setTripError(''); setTrips([]); setOpenTrip(null); setDetail(null)
     void client.trips(dogId, controller.signal).then(result => {
       if (controller.signal.aborted) return
@@ -132,6 +142,7 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   useEffect(() => {
     if (!openTrip) { setDetail(null); return }
     const controller = new AbortController()
+    detailRequest.current = controller
     // 同一趟重试保留已成功读取的内容，避免归来话失败把发现一起清空。
     setDetail(previous => previous?.tripId === openTrip && previous.phase === 'ready'
       ? { ...previous, retrying: true }
@@ -149,6 +160,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   // 来往与礼物共用同一次信箱读取，避免同一接口打两遍；两侧各自标记失败。
   useEffect(() => {
     const controller = new AbortController()
+    listRequest.current = controller
+    readRequest.current?.abort()
+    setOpenLetterId(null); setOpening(false); setReadError(''); setReplying(false)
     setMail({ ...EMPTY_MAIL })
     void Promise.allSettled([
       client.inbox(dogId, controller.signal),
@@ -165,15 +179,18 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
         outbox: outboxResult.status === 'fulfilled' ? outboxResult.value.exchanges : [],
         inboxFailed: inboxResult.status === 'rejected',
         outboxFailed: outboxResult.status === 'rejected',
+        unread: inboxResult.status === 'fulfilled' && inboxResult.value.unread?.scope === 'all-visible-incoming'
+          ? inboxResult.value.unread.unread : null,
         error: '',
       })
     })
-    return () => controller.abort()
+    return () => { controller.abort(); readRequest.current?.abort() }
   }, [dogId, client, revision, mailTick])
 
   // 伙伴名与示例标记。读不到就如实说读不到，不编名字。
   useEffect(() => {
     const controller = new AbortController()
+    peersRequest.current = controller
     setPeersUnavailable(false)
     void client.relations(dogId, controller.signal).then(result => {
       if (controller.signal.aborted) return
@@ -183,15 +200,28 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
       setPeers([]); setPeersUnavailable(true)
     })
     return () => controller.abort()
-  }, [dogId, client])
+  }, [dogId, client, revision, mailTick])
+
+  useEffect(() => {
+    function invalidate(event: Event) {
+      if (!isBlockEvent(event, dogId)) return
+      for (const controller of [readRequest.current, listRequest.current, peersRequest.current, tripsRequest.current, detailRequest.current]) controller?.abort()
+      setMail({ ...EMPTY_MAIL }); setPeers([]); closeLetter()
+      setTrips([]); setTripPhase('loading'); setOpenTrip(null); setDetail(null)
+      setMailTick(value => value + 1); setTripTick(value => value + 1)
+    }
+    window.addEventListener(BLOCK_EVENT, invalidate)
+    return () => window.removeEventListener(BLOCK_EVENT, invalidate)
+  }, [dogId])
 
   const entries = mergeExchanges(mail.inbox, mail.outbox, dogId)
-  const unread = entries.filter(isNewIncoming).length
+  const unread = mail.unread ?? entries.filter(isNewIncoming).length
+  const closeout = mail.unread !== null
   const visibleLetters = correspondence(entries, mailDirection)
   const gifts = receivedGifts(mail.inbox, dogId)
   const openEntry = entries.find(item => item.exchange.id === openLetterId) ?? null
   const openBody = openEntry ? entryBody(openEntry) : null
-  const openSource = openEntry && openEntry.exchange.payload.kind === 'find'
+  const openSource = openEntry && !sealedExchange(openEntry.exchange) && openEntry.exchange.payload.kind === 'find'
     ? safeSource(openEntry.exchange.payload.sourceUrl)
     : undefined
   // 只有「新到」那一封第一次打开时才渐显；已读回看、关掉开关、系统减少动效都直接给全文。
@@ -223,6 +253,13 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
     setRevealId(null); setRevealedNow(false)
   }
 
+  function refreshJournal() {
+    for (const controller of [readRequest.current, listRequest.current, peersRequest.current, tripsRequest.current, detailRequest.current]) controller?.abort()
+    setMail({ ...EMPTY_MAIL }); setPeers([]); closeLetter()
+    setTrips([]); setTripPhase('loading'); setOpenTrip(null); setDetail(null)
+    setMailTick(value => value + 1); setTripTick(value => value + 1)
+  }
+
   function toggleReveal() {
     const next = !revealOn
     setRevealOn(next)
@@ -245,26 +282,34 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
 
   async function openLetter(entry: JournalEntry) {
     if (isSealed(entry)) return
-    setOpenLetterId(entry.exchange.id); setReadError(''); setReplying(false)
-    // 只有这一封在打开前还是「新到」才渐显；已读回看直接给全文。
+    readRequest.current?.abort(); setOpening(false)
+    setOpenLetterId(closeout ? null : entry.exchange.id); setReadError(''); setReplying(false)
     setRevealId(shouldRevealOnOpen(entry, { revealOn, reducedMotion }) ? entry.exchange.id : null)
     setRevealedNow(false)
-    if (!shouldMarkRead(entry)) return
+    if (!closeout && !shouldMarkRead(entry)) return
     const controller = new AbortController()
-    readRequest.current?.abort(); readRequest.current = controller
-    setOpening(true)
+    readRequest.current = controller; setOpening(true)
     try {
-      const result = await client.read(entry.exchange.id, controller.signal)
-      if (controller.signal.aborted) return
-      setMail(previous => ({
-        ...previous,
-        inbox: previous.inbox.map(row => row.id === result.exchange.id ? result.exchange : row),
+      const current = await authorizeOpen(async () => entry.direction === 'in'
+        ? (await client.read(entry.exchange.id, controller.signal)).exchange
+        : (await client.outbox(dogId, controller.signal)).exchanges.find(row => row.id === entry.exchange.id), controller.signal)
+      if (!current) return
+      setMail(previous => ({ ...previous,
+        inbox: entry.direction === 'in' ? previous.inbox.map(row => row.id === current.id ? current : row) : previous.inbox,
+        outbox: entry.direction === 'out' ? previous.outbox.map(row => row.id === current.id ? current : row) : previous.outbox,
+        unread: entry.direction === 'in' ? unreadAfterOpen(previous.unread, entry.exchange.readAt === null, current.readAt) : previous.unread,
       }))
-    } catch {
-      if (!controller.signal.aborted) setReadError('内容已打开，但已读状态没保存。可以重新保存。')
-    } finally {
-      if (!controller.signal.aborted) setOpening(false)
-    }
+      setOpenLetterId(current.id)
+    } catch (reason) {
+      if (controller.signal.aborted) return
+      if (closeout) {
+        setOpenLetterId(null)
+        if (accessDenied(reason)) {
+          setMail(previous => ({ ...previous, inbox: previous.inbox.filter(row => row.id !== entry.exchange.id), outbox: previous.outbox.filter(row => row.id !== entry.exchange.id), unread: null }))
+          setMailTick(value => value + 1)
+        } else setReadError('暂时无法确认这封信的访问状态，请重试或刷新。')
+      } else setReadError('内容已打开，但已读状态没保存。可以重新保存。')
+    } finally { if (!controller.signal.aborted) setOpening(false) }
   }
 
   return <div className={`${s.page} ${embedded ? s.embedded : ''}`}>
@@ -282,6 +327,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
       <nav className={s.tabs} aria-label="手账分类">
         {TABS.map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => selectTab(key)}>{label}{key === 'letters' && unread > 0 && <span className={s.badge} aria-label={`${unread} 条新到来信`}>{unread}</span>}</button>)}
       </nav>
+      <div className={s.actions}><button type="button" onClick={refreshJournal}>刷新手账</button></div>
+      {opening && !openEntry && <p role="status">正在确认访问状态…</p>}
+      {readError && !openEntry && <p role="alert">{readError} <button onClick={refreshJournal}>重新读取</button></p>}
 
       {tab === 'trips' && <section className={`${s.section} ${embedded && !reducedMotion ? s.turnPage : ''}`} aria-label="旅途">
         {tripPhase === 'loading' && <p role="status" className={s.notice}>正在翻这一本手账…</p>}
@@ -342,7 +390,7 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
                   <h2>{letterTitle(entry.exchange, dogId)}</h2>
                   <span className={`${s.status} ${fresh ? s.freshStatus : ''}`}>{fresh && <span aria-hidden="true">● </span>}{journalLetterState(entry)}</span>
                 </div>
-                {sealed && <p className={s.muted}>伙伴下次出行开始时，才会带来。不用守着等。</p>}
+                {sealed && <InTransitLetter sentAt={entry.exchange.createdAt} />}
                 {!inbound && body !== null && <p className={s.text}>{body || '这份心意没有附言。'}</p>}
                 {!inbound && <p className={s.muted}>{entry.exchange.deliveredAt ? '已经送达。不必等对方马上回应。' : '已交给伙伴，尚未送达。'}</p>}
                 {inbound && !sealed && <button onClick={() => void openLetter(entry)}>拆开看看</button>}
@@ -350,7 +398,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
             })}</div>)}
 
           {openEntry && <section className={s.paper} aria-label="这一封的内容">
-            <h2>{letterTitle(openEntry.exchange, dogId)}</h2>
+            <header className={s.cardHead}><h2>{letterTitle(openEntry.exchange, dogId)}</h2>
+              {openEntry.direction === 'in' && closeout && !fixture && <BlockLetter key={openEntry.exchange.id}
+                dogId={dogId} partnerDogId={openEntry.exchange.fromDog} exchangeId={openEntry.exchange.id} onBlocked={closeLetter} />}</header>
             <p className={s.muted}>{peerLabel(openEntry.exchange)}</p>
             {peerOf(openEntry.exchange)?.isSample && <p className={s.notice}>这是一位示例伙伴，可能不会回话。</p>}
             {animateOpenLetter && openBody
@@ -361,8 +411,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
             {opening && <p role="status">正在保存已读状态…</p>}
             {readError && <p role="alert">{readError} <button onClick={() => void openLetter(openEntry)}>重新保存已读</button></p>}
             <p className={s.muted}>不用现在回应。这封信会安静地留在这里。</p>
+            {!fixture && <StoredReply key={openEntry.exchange.id} source={{ kind: 'exchange', id: openEntry.exchange.id }} />}
             <div className={s.actions}>
-              {!openEntry.exchange.repliedAt && <button onClick={() => setReplying(!replying)} aria-expanded={replying}>留个回应</button>}
+              {openEntry.direction === 'in' && !openEntry.exchange.repliedAt && <button onClick={() => setReplying(!replying)} aria-expanded={replying}>留个回应</button>}
               <button onClick={closeLetter}>收好，回到这一页</button>
             </div>
             {replying && (renderReply

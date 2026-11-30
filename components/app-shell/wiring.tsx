@@ -1,6 +1,8 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
+import { useAppShell } from './context'
+import { BLOCK_EVENT, isBlockEvent } from '../closeout/reading'
 import { AppShellProvider } from './shell'
 import type { ShellBindings } from './ports'
 import { ChatPanel } from '@/app/(b)/b4-chat-panel'
@@ -24,5 +26,21 @@ const bindings: ShellBindings = {
   routes: { mailbox: true, journal: true },
 }
 export function AppProviders({ children }: { children: ReactNode }) {
-  return <AppShellProvider bindings={bindings}><FeedbackSurface>{children}</FeedbackSurface></AppShellProvider>
+  return <AppShellProvider bindings={bindings}><BlockInvalidation /><FeedbackSurface>{children}</FeedbackSurface></AppShellProvider>
+}
+function BlockInvalidation() {
+  const { session, committed } = useAppShell()
+  const dogId = session?.dog?.id
+  useEffect(() => {
+    function invalidate(event: Event) {
+      if (dogId && isBlockEvent(event, dogId)) {
+        committed({ resource: 'exchanges' })
+        committed({ resource: 'journal' })
+        committed({ resource: 'invitations' })
+      }
+    }
+    window.addEventListener(BLOCK_EVENT, invalidate)
+    return () => window.removeEventListener(BLOCK_EVENT, invalidate)
+  }, [dogId, committed])
+  return null
 }

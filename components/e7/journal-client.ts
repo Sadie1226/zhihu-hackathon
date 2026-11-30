@@ -1,4 +1,5 @@
-import type { ExchangesResponse, Exchange, Find, Message, Trip } from '../../contracts/types.ts'
+import type { Find, Message, Trip } from '../../contracts/types.ts'
+import type { MailboxExchange, MailboxReadResponse } from '../../contracts/closeout.ts'
 import { mailboxClient } from '../e6/mailbox-client.ts'
 
 async function get<T>(url: string, signal: AbortSignal): Promise<T> {
@@ -32,8 +33,8 @@ export type JournalClient = {
   trips: (dogId: string, signal: AbortSignal) => Promise<{ trips: Trip[] }>
   finds: (tripId: string, signal: AbortSignal) => Promise<{ finds: Find[] }>
   message: (tripId: string, signal: AbortSignal) => Promise<{ message: Message | null }>
-  inbox: (dogId: string, signal: AbortSignal) => Promise<ExchangesResponse>
-  outbox: (dogId: string, signal: AbortSignal) => Promise<ExchangesResponse>
-  read: (exchangeId: string, signal: AbortSignal) => Promise<{ exchange: Exchange }>
+  inbox: (dogId: string, signal: AbortSignal) => Promise<MailboxReadResponse>
+  outbox: (dogId: string, signal: AbortSignal) => Promise<MailboxReadResponse>
+  read: (exchangeId: string, signal: AbortSignal) => Promise<{ exchange: MailboxExchange }>
   relations: (dogId: string, signal: AbortSignal) => Promise<{ relations: import('../../contracts/types.ts').RelationView[] }>
 }

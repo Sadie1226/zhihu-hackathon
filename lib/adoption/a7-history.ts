@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { readPartnerBlock } from '../social/block-contract.ts'
 import { INTEREST_CATEGORIES } from '../../contracts/types.ts'
 import type { Find } from '../../contracts/types.ts'
 import { canonicalZhihuContentUrl } from '../wishes/contract.ts'
@@ -104,6 +105,7 @@ export function readExperienceHistory(db: DatabaseSync, tripId: string, scope: O
           AND ((r.dog_a=e.from_dog AND r.dog_b=e.to_dog) OR (r.dog_b=e.from_dog AND r.dog_a=e.to_dog)))
       ORDER BY arrived.seq,e.id`).all(profile.dogId, lower, beforeSeq)
     for (const exchange of exchanges) {
+      if (readPartnerBlock(db, profile.dogId, String(exchange.from_dog))) continue
       if (!instant(exchange.created_at) || !instant(exchange.delivered_at) ||
           Date.parse(exchange.created_at) > Date.parse(exchange.delivered_at) ||
           Date.parse(exchange.delivered_at) > Date.parse(cutoff)) continue

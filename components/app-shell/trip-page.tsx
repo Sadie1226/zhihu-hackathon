@@ -43,9 +43,10 @@ function StoredContent({ trip, normalReturn }: { trip: Trip; normalReturn: boole
   const [findRevision, setFindRevision] = useState(0)
   const [messageRevision, setMessageRevision] = useState(0)
   const legacy = !bindings.readFinds && !bindings.readMessage ? bindings.readTripContent : undefined
-  const combined = useRead<TripContent>(trip.id, legacy, findRevision + messageRevision)
-  const separateFinds = useRead<Find[]>(trip.id, bindings.readFinds, findRevision)
-  const separateMessage = useRead<Message | null>(trip.id, bindings.readMessage, messageRevision)
+  const visibilityRevision = revisions.exchanges ?? 0
+  const combined = useRead<TripContent>(trip.id, legacy, findRevision + messageRevision + visibilityRevision)
+  const separateFinds = useRead<Find[]>(trip.id, bindings.readFinds, findRevision + visibilityRevision)
+  const separateMessage = useRead<Message | null>(trip.id, bindings.readMessage, messageRevision + visibilityRevision)
   const finds: ReadState<Find[]> = legacy ? combined.phase === 'ready' ? { phase: 'ready', value: combined.value.finds } : combined : separateFinds
   const message: ReadState<Message | null> = legacy ? combined.phase === 'ready' ? { phase: 'ready', value: combined.value.message } : combined : separateMessage
   const actualMessage = message.phase === 'ready' && message.value?.tripId === trip.id ? message.value : null
