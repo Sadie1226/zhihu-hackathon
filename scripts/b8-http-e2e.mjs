@@ -2,6 +2,7 @@
 // 持久化原 reply/material、幂等重放、失败恢复与反例。受控 fixture 在本地隔离库准备，
 // 无外部模型/网络；每次运行使用独立 ID，可在同一库重复执行。
 import assert from 'node:assert/strict'
+import net from 'node:net'
 import { openDatabase } from '../lib/db/bootstrap.ts'
 import { b8Migrations } from '../lib/db/migrations-b8.ts'
 import { resolveAuthContext } from '../lib/auth/session.ts'
@@ -211,8 +212,12 @@ const replayAfterRevoke = await postWith(cookie2, { invitationId: ids.invReplay,
 assert.equal(replayAfterRevoke.status, 401)
 assert.equal('material' in replayAfterRevoke.body, false)
 
-// 11) R4 真 HTTP 挂 body：请求先到、body 挂起，期间同会话控制请求 200 并撤销会话，
-// 放行 body 后请求被拒，且无 reply/material 残行。
+// 11) R4 真 HTTP 挂 body + 可观测时序。旧证据的 control200 在挂 body 之前，200ms sleep
+// 不能证明服务端已完成 initialAuth。这里用真实 TCP 桥转发到实际 Next route，桥在
+// “请求头 + 首块 body 已转发、producer 尚未 close”这一真实网络事件上给出同步点；
+// 由 fetch stream 只发半个 JSON 让 route 停在 await request.json()。同步点之后用同 cookie、
+// 独立 source 控制请求 200 证明会话此刻有效，再撤销、释放后半 body，核无残行。
+// 桥只提供观察点，最终拒绝由 Next 实际 POST route 给出（401），不把 sleep 冒称精确时序。
 const login3 = await fetch(`${BASE}/api/auth/development`, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
 })
@@ -228,11 +233,47 @@ setup3.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES(?,?,?,?
 setup3.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES(?,?,?,?)')
   .run(ids.invHang, dog3, '秋天的树', at)
 setup3.close()
-// 同会话 control 请求（独立 invitation）在挂 body 期间先成功 200，证明会话此刻仍有效。
-const control = await postWith(cookie3, { invitationId: ids.invControl, text: '我想看秋天的树' })
-assert.equal(control.status, 200)
-assert.equal(control.body.material.kind, 'created')
-// 挂起请求：先用 ReadableStream 只发半个 JSON，让服务端取到 initialAuth 后停在 await request.json()。
+
+const baseUrl = new URL(BASE)
+const bridgePort = Number(process.env.B8_BRIDGE_PORT ?? 3211)
+let signalPartial
+const partialForwarded = new Promise(resolve => { signalPartial = resolve })
+const bridgeSockets = new Set()
+const bridge = net.createServer(client => {
+  bridgeSockets.add(client)
+  const upstream = net.connect(Number(baseUrl.port) || 80, baseUrl.hostname)
+  let seen = Buffer.alloc(0)
+  let headerEnd = -1
+  let headText = ''
+  let reported = false
+  client.on('data', chunk => {
+    if (reported) return
+    seen = Buffer.concat([seen, chunk])
+    if (headerEnd < 0) {
+      const idx = seen.indexOf('\r\n\r\n')
+      if (idx >= 0) {
+        headerEnd = idx + 4
+        headText = seen.subarray(0, idx).toString('latin1')
+      }
+    }
+    // 可观测同步：请求头已完整 + 至少一字节 body 已转发，且 producer 未 close。
+    if (headerEnd >= 0 && seen.length > headerEnd) {
+      reported = true
+      signalPartial({
+        headerBytes: headerEnd, bodyBytesSeen: seen.length - headerEnd,
+        bodyFraming: /transfer-encoding:\s*chunked/i.test(headText) ? 'chunked' : 'content-length',
+      })
+    }
+  })
+  client.pipe(upstream)
+  upstream.pipe(client)
+  client.on('close', () => bridgeSockets.delete(client))
+  client.on('error', () => upstream.destroy())
+  upstream.on('error', () => client.destroy())
+})
+await new Promise(resolve => bridge.listen(bridgePort, '127.0.0.1', resolve))
+const BRIDGE = `http://127.0.0.1:${bridgePort}`
+
 let releaseBody
 const bodyStream = new ReadableStream({
   start(controller) {
@@ -243,12 +284,18 @@ const bodyStream = new ReadableStream({
     }
   },
 })
-const hangPromise = fetch(`${BASE}/api/replies`, {
+const hangPromise = fetch(`${BRIDGE}/api/replies`, {
   method: 'POST', headers: { cookie: cookie3, 'content-type': 'application/json' },
   body: bodyStream, duplex: 'half',
 }).then(async res => ({ status: res.status, body: await res.json() }))
-await new Promise(resolve => setTimeout(resolve, 200))
-// 期间撤销会话。
+
+const partial = await partialForwarded
+assert.ok(partial.bodyBytesSeen > 0, 'TCP bridge never observed partial body forwarding')
+// 同步点之后：同 cookie、独立 source 仍可 200，证明此刻会话尚未撤销。
+const control = await postWith(cookie3, { invitationId: ids.invControl, text: '我想看秋天的树' })
+assert.equal(control.status, 200)
+assert.equal(control.body.material.kind, 'created')
+// 撤销会话后释放后半 body：Next 实际 route 在锁内复验拒绝。
 const rev3 = openDatabase(DB, b8Migrations)
 const tokenHash3 = resolveAuthContext(new Request(`${BASE}/api/replies`, { headers: { cookie: cookie3 } }), rev3).tokenHash
 rev3.prepare('UPDATE owner_session SET revoked_at = MAX(created_at, ?) WHERE token_hash = ? AND revoked_at IS NULL')
@@ -257,6 +304,8 @@ rev3.close()
 releaseBody()
 const hung = await hangPromise
 assert.equal(hung.status, 401, JSON.stringify(hung))
+for (const socket of bridgeSockets) socket.destroy()
+await new Promise(resolve => bridge.close(resolve))
 
 // 12) 库核验：只对本次 run 的行断言，避免重复运行相互干扰。
 const check = openDatabase(DB, b8Migrations)
@@ -284,4 +333,6 @@ console.log(JSON.stringify({
   concurrentReplies: 1, revokedReplay: afterRevoke.body.material.material.revokedAt === revokedAt,
   rejected: { wrongOwner: 404, wrongDog: 404, undelivered: 409, revokedReplay: replayAfterRevoke.status,
     hungBodyRevoked: hung.status, hungBodyResidualReplies: 0 },
+  hungBodyTiming: { observable: 'tcp-bridge partial body forwarded', ...partial,
+    controlWhileHung: control.status, noSleep: true },
 }))

@@ -1,7 +1,7 @@
 // lib/replies/submit.ts —— B8 第3项：POST /api/replies 的事务编排接缝。
 // 一条真实 reply 的保存与材料处理在同一个 BEGIN IMMEDIATE 内完成：
 //   - 会话在 await request.json() 读 body 期间被撤销时，锁内实时 auth 复验不通过 → 拒绝，
-//     不写 reply、也不写 material（不靠已过期的初验快照放行）。
+//     不写 reply、也不写 material（不靠已失效的初验快照放行）。
 //   - 写 reply（含 duplicate 回读）之前，同一把写锁内核源归属/送达：错主人/错狗/未送达
 //     一律拒绝，保护 reply 本身，不只保护材料 0 行。
 //   - 显式检测材料表能力：默认 schema8 无 reply_material 时走兼容旧 reply created/duplicate

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { spawn } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { b8Migrations } from '../lib/db/migrations-b8.ts'
 import { migrations } from '../lib/db/migrations.ts'
 import { mailboxDatabase, ownedDog, insertExchange } from './helpers/mailbox-fixtures.mjs'
@@ -372,4 +374,211 @@ test('B8-3 R4 ledger write failure is observable as unrecorded and reply is not 
   assert.equal(first.material.ledger, 'unrecorded') // 不吞错后称持久可追踪
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 1)
+})
+
+// ---- R4 遗留 P2：material 成功但 ledger 失败，恢复后 duplicate 幂等补账 ----
+test('B8-3 R4 existing branch backfills missing ledger after recovery without touching material', t => {
+  const { db, owner } = fixture(t)
+  db.exec(`CREATE TRIGGER fail_processing_insert BEFORE INSERT ON reply_material_processing
+    BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END`)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树', {
+    now: () => new Date('2026-11-29T00:10:00Z'), newId: () => 'mat-backfill',
+  })
+  assert.equal(first.material.kind, 'created')
+  assert.equal(first.material.ledger, 'unrecorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  const matBefore = db.prepare('SELECT * FROM reply_material WHERE reply_id=?').get(first.reply.reply.id)
+  // 恢复数据库，同一会话、同一原来源重放。
+  db.exec('DROP TRIGGER fail_processing_insert')
+  const retry = submit(db, owner, sourceOf('invitation'), '换正文也不改旧材料', {
+    now: () => new Date('2026-11-29T09:00:00Z'), newId: () => 'mat-should-not-be-used',
+  })
+  assert.equal(retry.reply.kind, 'duplicate')
+  assert.equal(retry.material.kind, 'replayed')
+  assert.equal(retry.material.ledger, 'recorded') // 补账成功
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 1)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 1)
+  const matAfter = db.prepare('SELECT * FROM reply_material WHERE reply_id=?').get(first.reply.reply.id)
+  assert.deepEqual(matAfter, matBefore) // id/text/dog/createdAt/revoked/consumed 全不变
+  const ledger = db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(first.reply.reply.id)
+  assert.equal(ledger.state, 'materialized')
+  assert.equal(ledger.reason, null)
+  assert.equal(ledger.attempt_count, 1)
+  // 再重放一次：已有正确台账，不刷新 attempt/updatedAt。
+  const third = submit(db, owner, sourceOf('invitation'), '再放一次', {
+    now: () => new Date('2026-11-30T09:00:00Z'),
+  })
+  assert.equal(third.material.ledger, 'recorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 1)
+  assert.deepEqual(db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(first.reply.reply.id), ledger)
+})
+
+test('B8-3 R4 existing backfill still failing stays unrecorded, no material rebuilt', t => {
+  const { db, owner } = fixture(t)
+  db.exec(`CREATE TRIGGER fail_processing_insert BEFORE INSERT ON reply_material_processing
+    BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END`)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.material.kind, 'created')
+  assert.equal(first.material.ledger, 'unrecorded')
+  const matBefore = db.prepare('SELECT * FROM reply_material').get()
+  // trigger 仍未撤销：重复提交仍补不上账，但材料/ reply 不动。
+  const retry = submit(db, owner, sourceOf('invitation'), '任意正文')
+  assert.equal(retry.material.kind, 'replayed')
+  assert.equal(retry.material.ledger, 'unrecorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 1)
+  assert.deepEqual(db.prepare('SELECT * FROM reply_material').get(), matBefore)
+  // 恢复后再放才补账成功。
+  db.exec('DROP TRIGGER fail_processing_insert')
+  const recovered = submit(db, owner, sourceOf('invitation'), '任意正文')
+  assert.equal(recovered.material.ledger, 'recorded')
+  assert.equal(db.prepare('SELECT * FROM reply_material_processing').get().state, 'materialized')
+})
+
+// ---- P2 遗留：授权失败的 helper 不得写他人/空台账 ----
+test('B8-3 R4 wrong-owner and revoked helper calls never mutate another owner ledger', t => {
+  const { db, owner, peer } = fixture(t)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.material.kind, 'created')
+  const replyId = first.reply.reply.id
+  const before = db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(replyId)
+  assert.equal(before.state, 'materialized')
+  assert.equal(before.attempt_count, 1)
+  // 另一真实有效 owner 会话直接调 helper：reader 拒绝后不得借 fallback 改原台账。
+  db.exec('BEGIN IMMEDIATE')
+  const wrong = materializeReplyInTransaction(db, { request: request(peer), replyId })
+  db.exec('ROLLBACK')
+  assert.equal(wrong.kind, 'failed')
+  assert.equal(wrong.ledger, 'unrecorded')
+  assert.deepEqual(db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(replyId), before)
+  // 撤销主人会话后同样不改台账，也不泄漏材料。
+  revokeSession(request(owner), db)
+  db.exec('BEGIN IMMEDIATE')
+  const revoked = materializeReplyInTransaction(db, { request: request(owner), replyId })
+  db.exec('ROLLBACK')
+  assert.equal(revoked.kind, 'failed')
+  assert.equal(revoked.ledger, 'unrecorded')
+  assert.equal('material' in revoked, false)
+  assert.deepEqual(db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(replyId), before)
+})
+
+// ---- A 取证要求：真实两连接等锁，锁内复核来源变更（不把 BEGIN 前改源冒称等锁） ----
+function spawnProbe(code, arg) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code, JSON.stringify(arg)], {
+    windowsHide: true, cwd: process.cwd(),
+  })
+  let out = '', err = ''
+  child.stdout.on('data', d => { out += d })
+  child.stderr.on('data', d => { err += d })
+  return { child, out: () => out, err: () => err }
+}
+
+async function waitMarker(probe, marker, timeoutMs = 20000) {
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    if (probe.out().includes(marker)) return
+    await delay(20)
+  }
+  throw new Error(`timeout waiting ${marker}: ${probe.out()} ${probe.err()}`)
+}
+
+const HOLDER_CODE = `
+import { openDatabase } from './lib/db/bootstrap.ts'
+import { b8Migrations } from './lib/db/migrations-b8.ts'
+const [path, sql] = JSON.parse(process.argv[1])
+const db = openDatabase(path, b8Migrations)
+db.exec('BEGIN IMMEDIATE')
+process.stdout.write('LOCKED\\n')
+await new Promise(resolve => process.stdin.once('data', resolve))
+db.exec(sql)
+db.exec('COMMIT')
+process.stdout.write('COMMITTED\\n')
+db.close()
+`
+
+const WAITER_CODE = `
+import { openDatabase } from './lib/db/bootstrap.ts'
+import { b8Migrations } from './lib/db/migrations-b8.ts'
+import { resolveAuthContext } from './lib/auth/session.ts'
+import { submitReplyInTransaction } from './lib/replies/submit.ts'
+const [path, cookie, source] = JSON.parse(process.argv[1])
+const db = openDatabase(path, b8Migrations)  // 必须先于持锁方打开，避免 initializeDatabase 自己等锁
+const request = new Request('http://local.test/api/replies', { headers: { cookie } })
+const initialAuth = resolveAuthContext(request, db)
+process.stdout.write('AUTHED\\n')
+await new Promise(resolve => process.stdin.once('data', resolve))
+process.stdout.write('SUBMITTING\\n')  // 初验完成、即将 BEGIN IMMEDIATE；此时持锁方仍持锁
+const result = submitReplyInTransaction(db, {
+  request, initialAuth, source, text: '我想看秋天的树', photoUrl: null,
+})
+process.stdout.write('RESULT ' + JSON.stringify(result) + '\\n')
+db.close()
+`
+
+async function runLockRace(t, { mutateSql, source, expectedCode }) {
+  const { db, path, owner } = fixture(t)
+  // 等待方先开库并完成事务外初验；持锁方随后 BEGIN IMMEDIATE。
+  const waiter = spawnProbe(WAITER_CODE, [path, owner.cookie, source])
+  let holder
+  try {
+    await waitMarker(waiter, 'AUTHED')
+    holder = spawnProbe(HOLDER_CODE, [path, mutateSql])
+    await waitMarker(holder, 'LOCKED')
+    // SUBMITTING 是等待方初验后、取锁前的可观测点；持锁方在此之后才收到提交信号，
+    // 因此取锁尝试落在真实持锁窗口内（不是 Proxy 在 BEGIN 前直接改源）。
+    waiter.child.stdin.write('go\n')
+    await waitMarker(waiter, 'SUBMITTING')
+    holder.child.stdin.write('go\n')
+    await waitMarker(holder, 'COMMITTED')
+    await waitMarker(waiter, 'RESULT ')
+    const line = waiter.out().split('\n').find(s => s.startsWith('RESULT '))
+    assert.ok(line, `waiter produced no RESULT: ${waiter.out()} ${waiter.err()}`)
+    const result = JSON.parse(line.slice('RESULT '.length))
+    assert.equal(result.ok, false)
+    assert.equal(result.code, expectedCode)
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 0)
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 0)
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  } finally {
+    waiter.child.kill()
+    holder.child.kill()
+    db.close()
+  }
+}
+
+test('B8-3 real two-connection lock wait: invitation owner changed while writer holds lock', async t => {
+  // 持锁方把邀请改到别人名下；等待方在 BEGIN IMMEDIATE 之后才拿到锁，锁内 guard 必须拒写。
+  await runLockRace(t, {
+    mutateSql: "UPDATE invitation SET dog_id='dog_peer' WHERE id='inv-1'",
+    source: { kind: 'invitation', id: 'inv-1' },
+    expectedCode: 'NOT_FOUND',
+  })
+})
+
+test('B8-3 real two-connection lock wait: exchange arrival changed while writer holds lock', async t => {
+  await runLockRace(t, {
+    mutateSql: "UPDATE exchange SET delivered_at=NULL WHERE id='ex-1'",
+    source: { kind: 'exchange', id: 'ex-1' },
+    expectedCode: 'CONFLICT',
+  })
+})
+
+test('B8-3 R4 unauthorized helper does not create ledger when none exists', t => {
+  const { db, owner, peer } = fixture(t)
+  db.exec(`CREATE TRIGGER fail_processing_insert BEFORE INSERT ON reply_material_processing
+    BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END`)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.material.ledger, 'unrecorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  db.exec('DROP TRIGGER fail_processing_insert')
+  // 错 owner 直接调 helper：空台账也不得被他人请求创建。
+  db.exec('BEGIN IMMEDIATE')
+  const wrong = materializeReplyInTransaction(db, { request: request(peer), replyId: first.reply.reply.id })
+  db.exec('ROLLBACK')
+  assert.equal(wrong.ledger, 'unrecorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  // 合法主人仍可补账恢复。
+  const recovered = submit(db, owner, sourceOf('invitation'), '任意正文')
+  assert.equal(recovered.material.ledger, 'recorded')
+  assert.equal(db.prepare('SELECT * FROM reply_material_processing').get().state, 'materialized')
 })

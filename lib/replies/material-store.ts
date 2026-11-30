@@ -7,6 +7,9 @@
 // R2：existing 材料回读必须发生在 A reader 实时授权成功之后——错 owner/撤销 session
 // 在 reader 处即被拒，拿不到材料文本或 dogId；首次/重放/唯一冲突回读走同一边界。
 // R4：台账写入不再 catch 全吞；每次结果都带 ledger 状态，台账写失败可观测、可重试。
+// R4 补账：授权通过后，existing/唯一冲突回读发现台账缺失时幂等补写 materialized；
+// 已有台账（含 blocked/skipped/failed 等合法终态）一律不刷新 attempt/updatedAt。
+// 授权被拒（NOT_FOUND：错 owner/撤销/关系屏蔽）不借 fallback 写任何他人台账。
 
 import type { DatabaseSync } from 'node:sqlite'
 import {
@@ -76,6 +79,18 @@ function recordProcessing(
 
 const ledgerOf = (written: boolean): LedgerState => (written ? 'recorded' : 'unrecorded')
 
+/**
+ * R4 补账：仅在授权通过、材料确实已存在后调用。
+ * 台账缺失则补写 materialized；已有任何台账都不刷新 attempt/updatedAt，原
+ * material 的 id/text/dog/createdAt/revokedAt/consumed 一律不动。
+ */
+function ensureMaterializedLedger(
+  db: DatabaseSync, replyId: string, dogId: string, deps: MaterializeDeps,
+): LedgerState {
+  if (readProcessing(db, replyId)) return 'recorded'
+  return ledgerOf(recordProcessing(db, replyId, dogId, 'materialized', null, deps))
+}
+
 function readMaterial(db: DatabaseSync, replyId: string): ReplyMaterial | null {
   const row = db.prepare('SELECT * FROM reply_material WHERE reply_id = ?')
     .get(replyId) as Parameters<typeof replyMaterialDto>[0] | undefined
@@ -110,6 +125,13 @@ export function materializeReplyInTransaction(
   try {
     source = readReplyMaterialSource(db, request, replyId)
   } catch (error) {
+    // 当前身份/源访问被拒（NOT_FOUND：无会话、错 owner、关系屏蔽、错来源）：
+    // 这是 helper 自己承诺的实时授权边界，不得借 dogIdFallback 派生他人 dog 写台账——
+    // 否则会把他人物料已有的 materialized 台账改成 failed 并递增 attempt。
+    // 合法主人自己的坏源/主题屏蔽仍走下面 CONFLICT 分支，保留可追踪失败。
+    if (error instanceof ReplyMaterialContractError && error.code === 'NOT_FOUND') {
+      return { kind: 'failed', reason: 'source-unavailable', ledger: 'unrecorded' }
+    }
     const dog = dogIdFallback(db, replyId)
     // A reader 对 CONFLICT 只给中文 detail：只有“命中当前屏蔽规则”是正常跳过；
     // 未送达、坏 JSON、坏屏蔽规则都属于来源不可核验，固定台账 reason=source-unavailable。
@@ -129,7 +151,12 @@ export function materializeReplyInTransaction(
   // 授权通过后才回读真实存量：重放返回库中存量，不写、不刷新时间、不复活撤销/已消费、不换狗。
   const existing = readMaterial(db, replyId)
   if (existing) {
-    return { kind: 'replayed', material: existing, ledger: readProcessing(db, replyId) ? 'recorded' : 'unrecorded' }
+    // R4 补账：material 在但台账缺失（上次 ledger INSERT 真失败）时幂等补回；
+    // 已有台账不刷新。材料本体与撤销/消费字段一律不动。
+    return {
+      kind: 'replayed', material: existing,
+      ledger: ensureMaterializedLedger(db, replyId, existing.dogId, deps),
+    }
   }
 
   const extracted = extractReplyMaterial(source.reply.text)
@@ -152,8 +179,11 @@ export function materializeReplyInTransaction(
     // 并发同 reply 抢写：回读真实存量，绝不换狗或覆盖；其它插入失败记为写失败。
     const raced = readMaterial(db, replyId)
     if (raced) {
-      const written = recordProcessing(db, replyId, raced.dogId, 'materialized', null, deps)
-      return { kind: 'replayed', material: raced, ledger: ledgerOf(written) }
+      // 与 existing 同一恢复边界：只补缺失台账，不刷新已有 attempt/updatedAt、不换狗。
+      return {
+        kind: 'replayed', material: raced,
+        ledger: ensureMaterializedLedger(db, replyId, raced.dogId, deps),
+      }
     }
     const written = recordProcessing(db, replyId, dogId, 'failed', 'write-failed', deps)
     return { kind: 'failed', reason: 'write-failed', ledger: ledgerOf(written) }
