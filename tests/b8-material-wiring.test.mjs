@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { b8Migrations } from '../lib/db/migrations-b8.ts'
+import { migrations } from '../lib/db/migrations.ts'
 import { mailboxDatabase, ownedDog, insertExchange } from './helpers/mailbox-fixtures.mjs'
 import { resolveAuthContext, revokeSession } from '../lib/auth/session.ts'
 import { submitReplyInTransaction } from '../lib/replies/submit.ts'
+import { materializeReplyInTransaction } from '../lib/replies/material-store.ts'
 import { extractReplyMaterial, isMaterialBlocked } from '../lib/replies/material.ts'
 
 // B8 第3项专项：真实持久化 reply → reply_material，两类来源 + 反例 + 失败恢复。
@@ -78,21 +80,19 @@ test('B8-3 invitation source: real reply persisted then material created with tr
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
-test('B8-3 exchange source: material belongs to receiving dog, delivered gate enforced', t => {
+test('B8-3 exchange source: material belongs to receiving dog, undelivered refused before reply', t => {
   const { db, owner } = fixture(t)
   const r = submit(db, owner, sourceOf('exchange'), '老城区的街边小店有意思')
   assert.equal(r.ok, true)
   assert.equal(r.material.kind, 'created')
   assert.equal(db.prepare('SELECT dog_id FROM reply_material').get().dog_id, owner.id)
-  // 未送达的第二条 exchange 不生成材料，reply 也不写（reader CONFLICT → submit 回滚不写 reply）。
+  // 未送达 exchange：锁内 source guard 在写 reply 之前拒绝（R3），reply 与材料都不写。
   insertExchange(db, 'ex-pending', 'dog_peer', owner.id, 1, { kind: 'gift', giftName: '纸船' }, '2026-11-29T00:00:00Z')
   const blocked = submit(db, owner, { kind: 'exchange', id: 'ex-pending' }, '想看秋天的树')
-  assert.equal(blocked.ok, true) // reply 仍成功保存
-  assert.equal(blocked.material.kind, 'failed')
-  assert.equal(blocked.material.reason, 'source-unavailable')
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.code, 'CONFLICT')
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 1)
-  assert.ok(db.prepare("SELECT 1 FROM reply WHERE exchange_id='ex-pending'").get())
-  // A 迁移明确禁止未送达交换进入处理台账，这里只能由路由预检拒绝，不写台账。
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM reply WHERE exchange_id='ex-pending'").get().n, 0)
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 1)
 })
 
@@ -185,14 +185,23 @@ test('B8-3 session revoked between initial auth and transaction is refused, no r
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 0)
 })
 
-test('B8-3 wrong owner / wrong dog / blocked topic are refused without material', t => {
-  const { db, peer } = fixture(t)
-  // 错主人：peer 的会话回应 owner 的邀请。
+test('B8-3 wrong owner / wrong dog are refused before any reply write', t => {
+  const { db, owner, peer } = fixture(t)
+  // R3 纠正：错主人（peer 会话回应 owner 邀请）必须在写 reply 前拒绝，不得留下 reply。
   const wrong = submit(db, peer, sourceOf('invitation'), '我想看秋天的树')
-  assert.equal(wrong.ok, true)
-  assert.equal(wrong.material.kind, 'failed')
-  assert.equal(wrong.material.reason, 'source-unavailable')
+  assert.equal(wrong.ok, false)
+  assert.equal(wrong.code, 'NOT_FOUND')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 0)
   assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 0)
+  // 错狗：owner 会话回应归属 other owner 的 invitation。
+  const foreign = ownedDog(db, 'dog_foreign')
+  assert.notEqual(foreign.sessionId, owner.sessionId)
+  db.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES (?,?,?,?)')
+    .run('inv-foreign', 'dog_foreign', '秋天的树', '2026-11-29T00:00:00Z')
+  const wrongDog = submit(db, owner, { kind: 'invitation', id: 'inv-foreign' }, '我想看秋天的树')
+  assert.equal(wrongDog.ok, false)
+  assert.equal(wrongDog.code, 'NOT_FOUND')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 0)
 })
 
 test('B8-3 blocked topic at material time skips material but keeps reply', t => {
@@ -241,4 +250,126 @@ test('B8-3 failed material is retryable and replay after revoke does not revive'
   const afterRevoke = submit(db, owner, sourceOf('invitation'), '再放一次')
   assert.equal(afterRevoke.material.kind, 'replayed')
   assert.equal(afterRevoke.material.material.revokedAt, '2026-11-29T10:00:00Z')
+})
+
+// ---- R1 默认 schema8 兼容：无材料表时 reply 首次/重复仍真实成功，不访问新表 ----
+function legacyFixture(t) {
+  const { db } = mailboxDatabase(t, migrations) // 默认迁移链，版本8，无 reply_material
+  const owner = ownedDog(db, 'dog_legacy')
+  const peer = ownedDog(db, 'dog_legacy_peer')
+  db.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES (?,?,?,?)')
+    .run('inv-legacy', owner.id, '秋天的树', '2026-11-29T00:00:00Z')
+  insertExchange(db, 'ex-legacy', peer.id, owner.id, 1,
+    { kind: 'find', findTitle: '街边小店' }, '2026-11-29T00:00:00Z')
+  db.prepare('UPDATE exchange SET delivered_at=? WHERE id=?').run('2026-11-29T00:01:00Z', 'ex-legacy')
+  return { db, owner }
+}
+
+test('B8-3 R1 default schema8: reply first/duplicate succeed with no material table or field', t => {
+  const { db, owner } = legacyFixture(t)
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='reply_material'").get(), undefined)
+  const first = submit(db, owner, { kind: 'invitation', id: 'inv-legacy' }, '我想看秋天的树')
+  assert.equal(first.ok, true)
+  assert.equal(first.reply.kind, 'created')
+  assert.equal(first.material, undefined) // 默认 schema8 不返回 material 字段
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 1)
+  const again = submit(db, owner, { kind: 'invitation', id: 'inv-legacy' }, '换正文也不改')
+  assert.equal(again.ok, true)
+  assert.equal(again.reply.kind, 'duplicate')
+  assert.equal(again.material, undefined)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 1)
+  // exchange 路径同样兼容，首次 replied_at 保留。
+  const ex = submit(db, owner, { kind: 'exchange', id: 'ex-legacy' }, '街边小店想去')
+  assert.equal(ex.ok, true)
+  assert.equal(ex.reply.kind, 'created')
+  assert.equal(ex.material, undefined)
+  assert.ok(db.prepare('SELECT replied_at FROM exchange WHERE id=?').get('ex-legacy').replied_at)
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+})
+
+test('B8-3 R1 default schema8: wrong owner still refused before reply', t => {
+  const { db, owner } = legacyFixture(t)
+  const peer = ownedDog(db, 'dog_legacy_foreign')
+  const wrong = submit(db, peer, { kind: 'invitation', id: 'inv-legacy' }, '我想看秋天的树')
+  assert.equal(wrong.ok, false)
+  assert.equal(wrong.code, 'NOT_FOUND')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 0)
+  assert.ok(owner)
+})
+
+// ---- R2 existing 回放必须先经当前 Request/source 授权 ----
+test('B8-3 R2 revoked session helper call cannot replay existing material text or dogId', t => {
+  const { db, owner } = fixture(t)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.material.kind, 'created')
+  const replyId = first.reply.reply.id
+  // 撤销会话后，直接调 helper（模拟绕过 HTTP 外层）也拿不到材料。
+  revokeSession(request(owner), db)
+  db.exec('BEGIN IMMEDIATE')
+  let result
+  let threw = false
+  try {
+    result = materializeReplyInTransaction(db, { request: request(owner), replyId })
+  } catch {
+    threw = true
+  }
+  db.exec('ROLLBACK')
+  assert.equal(threw, false)
+  assert.equal(result.kind, 'failed')
+  assert.equal(result.reason, 'source-unavailable')
+  assert.equal('material' in result, false)
+  // 库中存量未被刷新。
+  const before = db.prepare('SELECT created_at FROM reply_material WHERE reply_id=?').get(replyId).created_at
+  assert.equal(before, first.material.material.createdAt)
+})
+
+test('B8-3 R2 wrong owner helper call cannot replay material via different session', t => {
+  const { db, owner, peer } = fixture(t)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.material.kind, 'created')
+  const replyId = first.reply.reply.id
+  db.exec('BEGIN IMMEDIATE')
+  const wrong = materializeReplyInTransaction(db, { request: request(peer), replyId })
+  db.exec('ROLLBACK')
+  assert.equal(wrong.kind, 'failed')
+  assert.equal(wrong.reason, 'source-unavailable')
+  assert.equal('material' in wrong, false)
+})
+
+// ---- R4 ledger 写入可观测 + 真实注入失败后重试 ----
+test('B8-3 R4 material INSERT failure keeps reply and records failed/write-failed ledger', t => {
+  const { db, owner } = fixture(t)
+  // 注入：用触发器让 reply_material 的 INSERT 永远失败，模拟真实写库失败（不是 blocked/unblocked）。
+  db.exec(`CREATE TRIGGER fail_material_insert BEFORE INSERT ON reply_material
+    BEGIN SELECT RAISE(ABORT, 'injected material failure'); END`)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.ok, true)
+  assert.equal(first.reply.kind, 'created')
+  assert.equal(first.material.kind, 'failed')
+  assert.equal(first.material.reason, 'write-failed')
+  assert.equal(first.material.ledger, 'recorded') // processing 表仍写成
+  assert.ok(db.prepare("SELECT 1 FROM reply WHERE invitation_id='inv-1'").get())
+  assert.equal(db.prepare('SELECT state,reason FROM reply_material_processing').get().state, 'failed')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 0)
+  // 撤销注入后，真实重试同一 reply：只生成一份材料，不写第二条 reply。
+  db.exec('DROP TRIGGER fail_material_insert')
+  const retry = submit(db, owner, sourceOf('invitation'), '任意正文')
+  assert.equal(retry.ok, true)
+  assert.equal(retry.reply.kind, 'duplicate')
+  assert.equal(retry.material.kind, 'created')
+  assert.equal(retry.material.ledger, 'recorded')
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply').get().n, 1)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 1)
+})
+
+test('B8-3 R4 ledger write failure is observable as unrecorded and reply is not lost', t => {
+  const { db, owner } = fixture(t)
+  db.exec(`CREATE TRIGGER fail_processing_insert BEFORE INSERT ON reply_material_processing
+    BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END`)
+  const first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+  assert.equal(first.ok, true)
+  assert.equal(first.material.kind, 'created')
+  assert.equal(first.material.ledger, 'unrecorded') // 不吞错后称持久可追踪
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material_processing').get().n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM reply_material').get().n, 1)
 })

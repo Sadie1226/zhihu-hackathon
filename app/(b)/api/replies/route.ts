@@ -103,11 +103,13 @@ export async function POST(request: Request) {
     if (result.code === 'NOT_FOUND') return missing('来源不存在或不属于当前会话')
     return conflict('回应未能写入')
   }
-  // HTTP 回执保留既有 reply/duplicate 形状，新增 material 持久结果（created/replayed/skipped/failed）。
+  // HTTP 回执保留既有 reply/duplicate 形状。默认 schema8 无材料能力（result.material 缺失）
+  // 时完全回到审查基线 833fbd9 的 {reply[,duplicate]} 语义，不新增 material 字段；
+  // 仅 opt-in schema10 才带材料持久结果（created/replayed/skipped/failed + ledger）。
   const duplicate = result.reply.kind === 'duplicate'
   return json({
     reply: result.reply.reply,
     ...(duplicate ? { duplicate: true } : {}),
-    material: result.material,
+    ...(result.material ? { material: result.material } : {}),
   })
 }

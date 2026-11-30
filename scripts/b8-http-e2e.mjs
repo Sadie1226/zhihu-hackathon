@@ -36,6 +36,9 @@ const ids = {
   invFiller: `inv_filler_${run}`,
   invMalformed: `inv_malformed_${run}`,
   invForeign: `inv_foreign_${run}`,
+  invReplay: `inv_replay_${run}`,
+  invControl: `inv_control_${run}`,
+  invHang: `inv_hang_${run}`,
   ex: `ex_http_${run}`,
   exPending: `ex_pending_${run}`,
   exForeign: `ex_foreign_${run}`,
@@ -174,7 +177,88 @@ const afterRevoke = await post(invitation(ids.inv))
 assert.equal(afterRevoke.body.material.kind, 'replayed')
 assert.equal(afterRevoke.body.material.material.revokedAt, revokedAt)
 
-// 10) 库核验：只对本次 run 的行断言，避免重复运行相互干扰。
+// 10) R2 真 HTTP：撤销 session 后回放已有材料的请求被拒且不泄漏。
+// 用本 run 第二个会话，独立材料；撤销后该 cookie 所有请求均 401。
+const login2 = await fetch(`${BASE}/api/auth/development`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+})
+assert.equal(login2.status, 200)
+const cookie2 = login2.headers.getSetCookie().map(item => item.split(';')[0]).join('; ')
+const setup2 = openDatabase(DB, b8Migrations)
+const auth2 = resolveAuthContext(new Request(`${BASE}/api/replies`, { headers: { cookie: cookie2 } }), setup2)
+const dog2 = `dog_replay_${run}`
+setup2.prepare(`INSERT INTO dog(id,session_id,owner_id,personality_tags,assembly,is_sample,created_at)
+  VALUES(?,?,?,'["好奇","看物","直给"]',?,0,?)`).run(dog2, auth2.ownerId, auth2.ownerId, assembly, at)
+setup2.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES(?,?,?,?)')
+  .run(ids.invReplay, dog2, '秋天的树', at)
+setup2.close()
+async function postWith(cookieValue, body) {
+  const res = await fetch(`${BASE}/api/replies`, {
+    method: 'POST', headers: { cookie: cookieValue, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() }
+}
+const replayFirst = await postWith(cookie2, { invitationId: ids.invReplay, text: '我想看秋天的树' })
+assert.equal(replayFirst.status, 200)
+assert.equal(replayFirst.body.material.kind, 'created')
+// 直接撤销该会话（模拟读 body 期间被撤销），再请求回放：401，无材料文本泄漏。
+const rev = openDatabase(DB, b8Migrations)
+const tokenHash = resolveAuthContext(new Request(`${BASE}/api/replies`, { headers: { cookie: cookie2 } }), rev).tokenHash
+rev.prepare('UPDATE owner_session SET revoked_at = MAX(created_at, ?) WHERE token_hash = ? AND revoked_at IS NULL')
+  .run(Date.now(), tokenHash)
+rev.close()
+const replayAfterRevoke = await postWith(cookie2, { invitationId: ids.invReplay, text: '任意正文' })
+assert.equal(replayAfterRevoke.status, 401)
+assert.equal('material' in replayAfterRevoke.body, false)
+
+// 11) R4 真 HTTP 挂 body：请求先到、body 挂起，期间同会话控制请求 200 并撤销会话，
+// 放行 body 后请求被拒，且无 reply/material 残行。
+const login3 = await fetch(`${BASE}/api/auth/development`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+})
+assert.equal(login3.status, 200)
+const cookie3 = login3.headers.getSetCookie().map(item => item.split(';')[0]).join('; ')
+const setup3 = openDatabase(DB, b8Migrations)
+const auth3 = resolveAuthContext(new Request(`${BASE}/api/replies`, { headers: { cookie: cookie3 } }), setup3)
+const dog3 = `dog_hang_${run}`
+setup3.prepare(`INSERT INTO dog(id,session_id,owner_id,personality_tags,assembly,is_sample,created_at)
+  VALUES(?,?,?,'["好奇","看物","直给"]',?,0,?)`).run(dog3, auth3.ownerId, auth3.ownerId, assembly, at)
+setup3.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES(?,?,?,?)')
+  .run(ids.invControl, dog3, '秋天的树', at)
+setup3.prepare('INSERT INTO invitation(id,dog_id,text,created_at) VALUES(?,?,?,?)')
+  .run(ids.invHang, dog3, '秋天的树', at)
+setup3.close()
+// 同会话 control 请求（独立 invitation）在挂 body 期间先成功 200，证明会话此刻仍有效。
+const control = await postWith(cookie3, { invitationId: ids.invControl, text: '我想看秋天的树' })
+assert.equal(control.status, 200)
+assert.equal(control.body.material.kind, 'created')
+// 挂起请求：先用 ReadableStream 只发半个 JSON，让服务端取到 initialAuth 后停在 await request.json()。
+let releaseBody
+const bodyStream = new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode(`{"invitationId":"${ids.invHang}"`))
+    releaseBody = () => {
+      controller.enqueue(new TextEncoder().encode(',"text":"我想看秋天的树"}'))
+      controller.close()
+    }
+  },
+})
+const hangPromise = fetch(`${BASE}/api/replies`, {
+  method: 'POST', headers: { cookie: cookie3, 'content-type': 'application/json' },
+  body: bodyStream, duplex: 'half',
+}).then(async res => ({ status: res.status, body: await res.json() }))
+await new Promise(resolve => setTimeout(resolve, 200))
+// 期间撤销会话。
+const rev3 = openDatabase(DB, b8Migrations)
+const tokenHash3 = resolveAuthContext(new Request(`${BASE}/api/replies`, { headers: { cookie: cookie3 } }), rev3).tokenHash
+rev3.prepare('UPDATE owner_session SET revoked_at = MAX(created_at, ?) WHERE token_hash = ? AND revoked_at IS NULL')
+  .run(Date.now(), tokenHash3)
+rev3.close()
+releaseBody()
+const hung = await hangPromise
+assert.equal(hung.status, 401, JSON.stringify(hung))
+
+// 12) 库核验：只对本次 run 的行断言，避免重复运行相互干扰。
 const check = openDatabase(DB, b8Migrations)
 assert.equal(repliesFor(check, 'invitation_id', ids.inv), 1)
 assert.equal(repliesFor(check, 'exchange_id', ids.ex), 1)
@@ -186,6 +270,8 @@ assert.equal(repliesFor(check, 'invitation_id', ids.invForeign), 0)
 assert.equal(repliesFor(check, 'exchange_id', ids.exForeign), 0)
 assert.equal(repliesFor(check, 'exchange_id', ids.exPending), 0)
 assert.equal(repliesFor(check, 'invitation_id', ids.invConcurrent), 1)
+assert.equal(repliesFor(check, 'invitation_id', ids.invHang), 0) // 挂 body 撤销成功后无 reply 残行
+assert.equal(count(check, 'SELECT COUNT(*) n FROM reply_material WHERE reply_id IN (SELECT id FROM reply WHERE invitation_id=?)', ids.invHang), 0)
 assert.equal(count(check, 'SELECT COUNT(*) n FROM reply_material_processing WHERE state=?', 'materialized') >= 2, true)
 assert.deepEqual(check.prepare('PRAGMA foreign_key_check').all(), [])
 check.close()
@@ -196,5 +282,6 @@ console.log(JSON.stringify({
   duplicate: invAgain.body.material.kind, blockedRetry: retry.body.material.kind,
   badJsonRetry: badRetry.body.material.kind, filler: filler.body.material.reason,
   concurrentReplies: 1, revokedReplay: afterRevoke.body.material.material.revokedAt === revokedAt,
-  rejected: { wrongOwner: 404, wrongDog: 404, undelivered: 409 },
+  rejected: { wrongOwner: 404, wrongDog: 404, undelivered: 409, revokedReplay: replayAfterRevoke.status,
+    hungBodyRevoked: hung.status, hungBodyResidualReplies: 0 },
 }))

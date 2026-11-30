@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Reply } from '../../contracts/types'
+import type { AuthContext } from '../auth/session.ts'
 
 export type ReplySource = { kind: 'exchange' | 'invitation'; id: string }
 
@@ -55,6 +56,36 @@ export function replyDto(row: ReplyCore): Reply {
 function looksLikeUniqueViolation(error: unknown): boolean {
   const code = String((error as { code?: string })?.code ?? '')
   return code.includes('CONSTRAINT') || String(error).toLowerCase().includes('unique')
+}
+
+export type SourceGuardResult = { ok: true } | { ok: false; code: 'NOT_FOUND' | 'CONFLICT' }
+
+/**
+ * 锁内源归属/送达校验：必须在同一次 BEGIN IMMEDIATE 内、写 reply 或查 duplicate 之前调用。
+ * 只采信库中真实 invitation/exchange/dog 与当前会话 auth，不采信调用方 dogId 或正文。
+ * invitation 归属看 invitation.dog_id 拥有者；exchange 归属看 to_dog 拥有者且必须已送达。
+ * 这是 reply 本身的写入门禁（R3），不是仅对材料 0 行的保护；归属错一律 NOT_FOUND，
+ * 归属正确但未送达返回 CONFLICT。与 A 来源 reader 的 owner_id/is_sample/送达口径一致。
+ */
+export function guardReplySourceInTransaction(
+  db: DatabaseSync,
+  source: ReplySource,
+  auth: AuthContext,
+): SourceGuardResult {
+  if (!db.isTransaction) throw new Error('guardReplySourceInTransaction requires caller BEGIN IMMEDIATE')
+  if (source.kind === 'invitation') {
+    const row = db.prepare(`SELECT d.owner_id AS ownerId, d.is_sample AS isSample
+      FROM invitation i JOIN dog d ON d.id = i.dog_id WHERE i.id = ?`).get(source.id) as
+      { ownerId: string | null; isSample: number } | undefined
+    if (!row || row.ownerId !== auth.ownerId || row.isSample !== 0) return { ok: false, code: 'NOT_FOUND' }
+    return { ok: true }
+  }
+  const row = db.prepare(`SELECT d.owner_id AS ownerId, d.is_sample AS isSample, e.delivered_at AS deliveredAt
+    FROM exchange e JOIN dog d ON d.id = e.to_dog WHERE e.id = ?`).get(source.id) as
+    { ownerId: string | null; isSample: number; deliveredAt: string | null } | undefined
+  if (!row || row.ownerId !== auth.ownerId || row.isSample !== 0) return { ok: false, code: 'NOT_FOUND' }
+  if (!row.deliveredAt) return { ok: false, code: 'CONFLICT' }
+  return { ok: true }
 }
 
 /**
