@@ -1,0 +1,55 @@
+{
+  "sha": "5198bb8ef11e81dcab04039e1b2aa14274ed0f61",
+  "browser": "158.0.8127.0",
+  "identity": "development HTTP sessions; records seeded in disposable schema11 SQLite; no mock business HTTP",
+  "result": [
+    {
+      "width": 320,
+      "height": 568,
+      "blockSurface": "journal",
+      "mailboxAndJournalReply": true,
+      "realImageDecoded": true,
+      "sealedInBoth": true,
+      "cancelFocusAndContent": true,
+      "storageFailureAndRetry": "not exercised",
+      "confirmedBlockAndUnread": true,
+      "reloadKeepsHidden": true,
+      "photoUnavailableAfterBlock": true,
+      "historyPreserved": true,
+      "reducedMotion": true,
+      "pageErrors": []
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "blockSurface": "journal",
+      "mailboxAndJournalReply": true,
+      "realImageDecoded": true,
+      "sealedInBoth": true,
+      "cancelFocusAndContent": true,
+      "storageFailureAndRetry": "503→200",
+      "confirmedBlockAndUnread": true,
+      "reloadKeepsHidden": true,
+      "photoUnavailableAfterBlock": true,
+      "historyPreserved": true,
+      "reducedMotion": true,
+      "pageErrors": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "blockSurface": "mailbox",
+      "mailboxAndJournalReply": true,
+      "realImageDecoded": true,
+      "sealedInBoth": true,
+      "cancelFocusAndContent": true,
+      "storageFailureAndRetry": "not exercised",
+      "confirmedBlockAndUnread": true,
+      "reloadKeepsHidden": true,
+      "photoUnavailableAfterBlock": true,
+      "historyPreserved": true,
+      "reducedMotion": true,
+      "pageErrors": []
+    }
+  ]
+}

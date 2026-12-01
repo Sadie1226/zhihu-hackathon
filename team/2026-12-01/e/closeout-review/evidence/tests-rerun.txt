@@ -1,0 +1,47 @@
+✔ timestamps are explicit ISO instants; absent/malformed values never become a made-up date (19.078889ms)
+✔ in-transit view never renders accidental body/title/photo/children fields (6.272685ms)
+✔ unavailable/empty/loading replies ignore stale private text, photo and timestamp fields (1.147893ms)
+✔ ready reply preserves text as text; markup is escaped rather than executed (0.545603ms)
+✔ photo-only reply uses the authorized caller slot and does not invent a text response (0.49061ms)
+✔ failed reply exposes retry, keeps failure distinct from empty, and never retries automatically (0.43083ms)
+✔ pending history disables both actions and does not invoke callbacks while rendering (0.840718ms)
+✔ history failure exposes retry instead of claiming an empty/complete list (0.507035ms)
+✔ block is a single secondary menu action; initial rendering never submits or claims success (1.064926ms)
+✔ pending/failed/confirmed block states remain distinct and no state mutates a caller list (0.932978ms)
+✔ undelivered incoming content stays sealed, including inconsistent timestamps (0.940229ms)
+✔ only recipient can open delivered mail; read is distinct from replied (0.248275ms)
+✔ outgoing author may see own words while delivery remains pending (0.164709ms)
+✔ source links reject active protocols, malformed links, and embedded credentials (0.209426ms)
+✔ mailbox reads use authenticated no-store requests; failed reads never become empty arrays (4.251966ms)
+✔ inbox and outbox merge by exchange id, keep direction, newest first (2.672332ms)
+✔ rows that belong to neither side are dropped instead of being called outgoing (0.206642ms)
+✔ undelivered incoming keeps title and body out of reach even if timestamps lie (1.576659ms)
+✔ delivered incoming may be opened and marked read; outgoing never writes read state (0.253923ms)
+✔ gift without a note stays null so the view can say so instead of inventing text (0.310599ms)
+✔ received gifts exclude pending, outgoing and non-gift rows (0.314074ms)
+✔ failed and timeout trips are never reported as a normal return (0.306973ms)
+✔ place comes only from this trip scene find and is never invented (0.260914ms)
+✔ empty return line is treated as absent, not as a placeholder (0.25809ms)
+✔ reveal sample only runs for a first unread opening, never for sealed or outgoing (0.402848ms)
+✔ reveal head only covers a short first line and never invents text (0.269196ms)
+✔ reads are authenticated, no-store, and failures reject instead of returning empty arrays (5.004171ms)
+✔ outgoing state describes the recipient; undelivered wins over inconsistent read timestamps (0.544101ms)
+✔ find and gift provenance covers all four modes without guessing from content (0.425592ms)
+✔ return-message failure and retry preserve successful finds, without a false empty state (0.52991ms)
+✔ new mail count excludes pending, outgoing, read and replied entries (0.289407ms)
+✔ correspondence separates direction and pins undelivered without revealing contents (0.340814ms)
+✔ gift thumbnails only use existing public assets, not guessed private endpoints (0.364611ms)
+✔ glyph stagger is 64ms and a single glyph fades in 280ms, opacity only (0.282936ms)
+✔ reading settings stay collapsed unless explicitly opened, and reveal defaults on (0.256207ms)
+✔ failed save leaves unread state intact; retry writes once; reread keeps first timestamp (1.879906ms)
+✔ failure budget is per letter; another unread letter stays unread (0.33161ms)
+✔ aborted initial and retry requests never mark read or consume a fresh failure (0.761949ms)
+✔ sealed and missing letters cannot be marked read, including retries (0.357209ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 479.391107

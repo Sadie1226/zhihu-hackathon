@@ -1,0 +1,50 @@
+{
+  "scope": "standalone UI fixture, not production permissions or real block",
+  "results": [
+    {
+      "width": 320,
+      "height": 568,
+      "fixtureOnly": true,
+      "cancelPreservesDetail": true,
+      "failurePreservesDetail": true,
+      "confirmedPhaseClosesOnlyFixture": true,
+      "unavailableHasNoStaleReply": true,
+      "replyRetry": true,
+      "historyKeepsContent": true,
+      "noOverflow": true,
+      "targetsAtLeast44": true,
+      "pageErrors": [],
+      "apiRequests": []
+    },
+    {
+      "width": 375,
+      "height": 667,
+      "fixtureOnly": true,
+      "cancelPreservesDetail": true,
+      "failurePreservesDetail": true,
+      "confirmedPhaseClosesOnlyFixture": true,
+      "unavailableHasNoStaleReply": true,
+      "replyRetry": true,
+      "historyKeepsContent": true,
+      "noOverflow": true,
+      "targetsAtLeast44": true,
+      "pageErrors": [],
+      "apiRequests": []
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "fixtureOnly": true,
+      "cancelPreservesDetail": true,
+      "failurePreservesDetail": true,
+      "confirmedPhaseClosesOnlyFixture": true,
+      "unavailableHasNoStaleReply": true,
+      "replyRetry": true,
+      "historyKeepsContent": true,
+      "noOverflow": true,
+      "targetsAtLeast44": true,
+      "pageErrors": [],
+      "apiRequests": []
+    }
+  ]
+}
