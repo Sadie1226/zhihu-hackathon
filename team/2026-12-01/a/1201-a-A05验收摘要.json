@@ -1,0 +1,137 @@
+{
+  "code": "682e2ddcdaa611c3fdc8bd874791eb0fa5d654c7",
+  "node": "24.11.1",
+  "tests": {
+    "passed": 552,
+    "failed": 0
+  },
+  "typecheck": "passed",
+  "lint": "passed",
+  "webpackBuild": "passed",
+  "fiveGates": "passed",
+  "social": 207,
+  "newSpecialTests": 22,
+  "live": {
+    "head": "682e2ddcdaa611c3fdc8bd874791eb0fa5d654c7",
+    "checks": [
+      {
+        "name": "actual HTTP first page bounded to50 with stable seq cursor",
+        "passed": true
+      },
+      {
+        "name": "123 seeded histories across real pages have no gaps/duplicates despite new insertion",
+        "passed": true
+      },
+      {
+        "name": "fresh first page sees concurrently inserted trip",
+        "passed": true
+      },
+      {
+        "name": "old limit-only consumer remains usable",
+        "passed": true
+      },
+      {
+        "name": "third owner cannot read page or cursor",
+        "passed": true
+      },
+      {
+        "name": "bad and duplicate cursors rejected",
+        "passed": true
+      },
+      {
+        "name": "last empty cursor page accurately says no earlier",
+        "passed": true
+      },
+      {
+        "name": "formal journal first50 has genuine earlier control",
+        "passed": true
+      },
+      {
+        "name": "earlier HTTP503 retains50 real historical cards",
+        "passed": true
+      },
+      {
+        "name": "retry same cursor grows to100",
+        "passed": true
+      },
+      {
+        "name": "formal journal reaches all124 cards once and terminal state",
+        "passed": true
+      },
+      {
+        "name": "history 320 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "history 375 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "history 1440 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "refresh HTTP503 keeps loaded124 instead of clearing history",
+        "passed": true
+      },
+      {
+        "name": "refresh retry returns actual latest first50 and resets cursor",
+        "passed": true
+      },
+      {
+        "name": "late earlier response after refresh cannot refill old page",
+        "passed": true
+      },
+      {
+        "name": "foreground revalidates identity and fetches latest trip without navigation",
+        "passed": true
+      },
+      {
+        "name": "foreground mailbox unread updates from real new row",
+        "passed": true
+      },
+      {
+        "name": "identity transient503 leaves current history visible",
+        "passed": true
+      },
+      {
+        "name": "pagination and browser actions do not alter original123 histories",
+        "passed": true
+      },
+      {
+        "name": "non-JSON401 foreground denial removes cached private journal",
+        "passed": true
+      },
+      {
+        "name": "explicit identity retry restores authorized current history from real server",
+        "passed": true
+      },
+      {
+        "name": "same-tab identity switch removes old owner histories",
+        "passed": true
+      },
+      {
+        "name": "revoked foreground session removes private journal",
+        "passed": true
+      },
+      {
+        "name": "browser no uncaught errors and database integrity intact",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "identity": "HTTP development sessions, direct preparation of owned records, same-tab cookie switch",
+    "transportFaults": "explicit503, non-JSON401 and delayed responses for UI failure/denial/cancellation tests; successful business HTTP unmocked",
+    "foreground": "synthetic hidden/visible DOM lifecycle transitions; real session/trip/mail HTTP; not physical phone switching",
+    "HMR": "repeated sync/reload/serverComponentChanges stabilized in dev",
+    "excluded": [
+      "physical phones",
+      "production OAuth",
+      "B8 material consumption",
+      "autonomous trip production"
+    ]
+  },
+  "next": "A serial B3 integration preserving schema8/default, schema10/material, schema11/block/photo authorization; then A4 actual consumption, D5, A6",
+  "mainChanged": false,
+  "activeDatabaseChanged": false
+}
