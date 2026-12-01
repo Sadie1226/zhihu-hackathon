@@ -1,0 +1,194 @@
+{
+  "code": "1aeef4f47498e1836aeb8febee078966f2f179d8",
+  "parents": [
+    "77cab36818169f58cf2efa6172094a51930c71fc",
+    "4038147a1748acdcb7c3dfee8b5277a9e058463e"
+  ],
+  "tests": {
+    "passed": 595,
+    "failed": 0
+  },
+  "typecheck": "passed",
+  "lint": "passed",
+  "webpackBuild": "passed",
+  "fiveGates": "passed",
+  "social": 207,
+  "combinationSpecial": 8,
+  "independentSpecial": 44,
+  "independentTransactionModeProbes": 2,
+  "schema8HTTP": "passed default no materials",
+  "schema10HTTP": "passed real POST + material + hung-body revocation",
+  "schema11Live": {
+    "head": "1aeef4f47498e1836aeb8febee078966f2f179d8",
+    "results": [
+      {
+        "name": "uploader can preview unbound draft",
+        "passed": true
+      },
+      {
+        "name": "third owner cannot preview draft or guess bare link",
+        "passed": true
+      },
+      {
+        "name": "pending incoming DTO sealed with no payload/private marker",
+        "passed": true
+      },
+      {
+        "name": "unread is complete visible arrived incoming count",
+        "passed": true
+      },
+      {
+        "name": "sender retains own pending original body",
+        "passed": true
+      },
+      {
+        "name": "pending recipient cannot open source photo",
+        "passed": true
+      },
+      {
+        "name": "pending sender can read own outgoing photo",
+        "passed": true
+      },
+      {
+        "name": "schema11 actual POST creates authorized material and keeps bound photo DTO",
+        "passed": true
+      },
+      {
+        "name": "schema11 actual duplicate replays same original material/Reply",
+        "passed": true
+      },
+      {
+        "name": "real source participants read same Reply original identity/text/time",
+        "passed": true
+      },
+      {
+        "name": "third owner denied private Reply",
+        "passed": true
+      },
+      {
+        "name": "Reply source photo loads for both participants",
+        "passed": true
+      },
+      {
+        "name": "bound old bare URLs denied even to uploader",
+        "passed": true
+      },
+      {
+        "name": "third owner denied bound photo",
+        "passed": true
+      },
+      {
+        "name": "source-bound photo for another legitimate pair remains readable",
+        "passed": true
+      },
+      {
+        "name": "actual formal page reads original Reply and loads authenticated image",
+        "passed": true
+      },
+      {
+        "name": "formal detail 320 has no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "formal detail 375 has no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "formal detail 1440 has no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "cancel keeps original formal letter",
+        "passed": true
+      },
+      {
+        "name": "real SQLite write failure leaves original letter and no block receipt",
+        "passed": true
+      },
+      {
+        "name": "real successful receipt closes formal detail and writes one compatibility block",
+        "passed": true
+      },
+      {
+        "name": "other session reopening stale read letter does not show old private body",
+        "passed": true
+      },
+      {
+        "name": "blocked arrived and pending letters disappear; other peer and unread preserved",
+        "passed": true
+      },
+      {
+        "name": "blocked pair outgoing hidden while other pair remains",
+        "passed": true
+      },
+      {
+        "name": "blocked direct access denied /api/exchanges/ex_f0099a4fd54cdf5fa66af4bb/reply",
+        "passed": true
+      },
+      {
+        "name": "blocked direct access denied /api/replies/r_ef05ea3f820441a38216bd9d41723018/photo",
+        "passed": true
+      },
+      {
+        "name": "blocked direct access denied /api/exchanges/ex_f0099a4fd54cdf5fa66af4bb/photo",
+        "passed": true
+      },
+      {
+        "name": "blocked direct access denied /api/exchanges/ex_583c7b5a5a56c35e215b6131/photo",
+        "passed": true
+      },
+      {
+        "name": "new reply and duplicate cannot bypass current block",
+        "passed": true
+      },
+      {
+        "name": "blocked compatibility pair never mutates original material or processing",
+        "passed": true
+      },
+      {
+        "name": "new send cannot bypass compatibility block",
+        "passed": true
+      },
+      {
+        "name": "other pair can still read same reused photo through its own source",
+        "passed": true
+      },
+      {
+        "name": "duplicate block keeps first stored receipt timestamp",
+        "passed": true
+      },
+      {
+        "name": "historical original text/times untouched by filtering/block",
+        "passed": true
+      },
+      {
+        "name": "journal formal page does not reveal blocked original text",
+        "passed": true
+      },
+      {
+        "name": "formal pages have no uncaught errors",
+        "passed": true
+      },
+      {
+        "name": "FK/integrity/schema11 and original assets valid",
+        "passed": true
+      }
+    ],
+    "identity": "HTTP development login; dogs under HTTP owner prepared directly; second same-owner session simulated explicitly",
+    "devHarness": "Only HMR control messages stabilized: repeated sync/reload/serverComponentChanges suppressed; product HTTP/session/assets are unmocked. Next16 dev repeated sync hash changes otherwise reload active page.",
+    "excluded": [
+      "physical phones",
+      "OAuth",
+      "B8 Trip actual consumption (A4 still pending)",
+      "51+ pagination",
+      "autonomous journey production"
+    ]
+  },
+  "priorFailuresRetained": [
+    "A05 lint 3 no-undef misreported previously, now fixed",
+    "initial combination tests594/595 D11 fixture cleanup EPERM, worker exit ordering fixed"
+  ],
+  "next": "A4 actual Trip consumption; D5 awaits its fixed candidate; A6 afterward",
+  "mainChanged": false,
+  "activeDatabaseChanged": false
+}
