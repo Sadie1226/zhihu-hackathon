@@ -226,7 +226,7 @@ test('HTTP lifecycle: ownership, JSON whitelist, error shape, no-store and read-
     })
     return handleTripRequest(request, action, id, () => db)
   }
-  assert.deepEqual(await (await call('list', 'http-dog')).json(), { trips: [] })
+  assert.deepEqual(await (await call('list', 'http-dog')).json(), { trips: [], nextBeforeSeq: null })
   for (const query of ['?limit=0', '?limit=101', '?limit=1.2', '?limit=1&limit=2', '?session_id=session-a']) {
     assert.equal((await call('list', 'http-dog', undefined, query)).status, 409)
   }

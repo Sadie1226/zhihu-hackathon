@@ -15,7 +15,8 @@ export async function handleTripRequest(request: Request, action: Action, id: st
     if (!auth) throw new TripError('NOT_FOUND', '这条记录不在这里')
     const url = new URL(request.url)
     const query = [...url.searchParams.keys()]
-    if (query.some(key => action !== 'list' || key !== 'limit') || url.searchParams.getAll('limit').length > 1) {
+    if (query.some(key => action !== 'list' || !['limit', 'beforeSeq'].includes(key)) ||
+        ['limit', 'beforeSeq'].some(key => url.searchParams.getAll(key).length > 1)) {
       invalid('请求参数不符合出行接口')
     }
     let body: Record<string, unknown> = {}
@@ -44,7 +45,11 @@ export async function handleTripRequest(request: Request, action: Action, id: st
       case 'list': {
         const raw = url.searchParams.get('limit') ?? '10'
         if (!/^[1-9]\d{0,2}$/.test(raw)) invalid('limit 应为 1 到 100 的整数')
-        result = { trips: service.list(id, session, Number(raw)) }; break
+        const cursor = url.searchParams.get('beforeSeq')
+        if (cursor !== null && (!/^[1-9]\d*$/.test(cursor) || !Number.isSafeInteger(Number(cursor)))) {
+          invalid('beforeSeq 应为正整数')
+        }
+        result = service.listPage(id, session, Number(raw), cursor === null ? undefined : Number(cursor)); break
       }
       case 'create':
         if (typeof body.trigger !== 'string' || !['auto', 'wish', 'friend'].includes(body.trigger)) invalid('trigger 不符合契约')

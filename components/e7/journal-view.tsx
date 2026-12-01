@@ -6,7 +6,8 @@ import type { PublicDogSummary, Reply, Trip } from '@/contracts/types'
 import { sealedExchange, type MailboxExchange as Exchange } from '@/contracts/closeout'
 import { BlockLetter, StoredReply, BLOCK_EVENT, isBlockEvent } from '../closeout/reading'
 import { accessDenied, authorizeOpen, unreadAfterOpen } from '../closeout/open-letter'
-import { InTransitLetter } from '../e-closeout'
+import { HistoryControls, InTransitLetter, type HistoryDisplay } from '../e-closeout'
+import { mergeTripPages, nextTripCursor, TripPageRequests } from '../closeout/trip-pages'
 import { journalClient, type JournalClient } from './journal-client'
 import {
   entryBody,
@@ -84,6 +85,10 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   const [tripPhase, setTripPhase] = useState<Phase>('loading')
   const [tripError, setTripError] = useState('')
   const [tripTick, setTripTick] = useState(0)
+  const [nextBeforeSeq, setNextBeforeSeq] = useState<number | null>(null)
+  const [tripDisplay, setTripDisplay] = useState<HistoryDisplay>({ phase: 'ready' })
+  const tripPages = useRef(new TripPageRequests())
+  const tripCache = useRef<{ dogId: string; client: JournalClient; rows: Trip[]; loaded: boolean; cursor: number | null }>({ dogId, client, rows: [], loaded: false, cursor: null })
 
   const [openTrip, setOpenTrip] = useState<string | null>(null)
   const [detail, setDetail] = useState<TripDetailState | null>(null)
@@ -125,17 +130,13 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
 
   // 旅途：只读历史出行，失败单独重试，不牵连来往与礼物。
   useEffect(() => {
-    const controller = new AbortController()
-    tripsRequest.current = controller
-    setTripPhase('loading'); setTripError(''); setTrips([]); setOpenTrip(null); setDetail(null)
-    void client.trips(dogId, controller.signal).then(result => {
-      if (controller.signal.aborted) return
-      setTrips(result.trips); setTripPhase('ready')
-    }).catch(reason => {
-      if (controller.signal.aborted) return
-      setTripError(messageOf(reason)); setTripPhase('error')
-    })
-    return () => controller.abort()
+    const changed = tripCache.current.dogId !== dogId || tripCache.current.client !== client
+    if (changed) {
+      tripCache.current = { dogId, client, rows: [], loaded: false, cursor: null }
+      setTrips([]); setNextBeforeSeq(null)
+    }
+    void loadTripPage(undefined, true)
+    return () => tripPages.current.cancel()
   }, [dogId, client, revision, tripTick])
 
   // 这一趟的发现与归来话各自独立，一个失败不把另一个也标成空。
@@ -206,15 +207,19 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
     function invalidate(event: Event) {
       if (!isBlockEvent(event, dogId)) return
       for (const controller of [readRequest.current, listRequest.current, peersRequest.current, tripsRequest.current, detailRequest.current]) controller?.abort()
+      tripPages.current.cancel()
+      tripCache.current = { dogId, client, rows: [], loaded: false, cursor: null }
+      setNextBeforeSeq(null)
       setMail({ ...EMPTY_MAIL }); setPeers([]); closeLetter()
       setTrips([]); setTripPhase('loading'); setOpenTrip(null); setDetail(null)
       setMailTick(value => value + 1); setTripTick(value => value + 1)
     }
     window.addEventListener(BLOCK_EVENT, invalidate)
     return () => window.removeEventListener(BLOCK_EVENT, invalidate)
-  }, [dogId])
+  }, [dogId, client])
 
   const entries = mergeExchanges(mail.inbox, mail.outbox, dogId)
+  const currentTripScope = tripCache.current.dogId === dogId && tripCache.current.client === client
   const unread = mail.unread ?? entries.filter(isNewIncoming).length
   const closeout = mail.unread !== null
   const visibleLetters = correspondence(entries, mailDirection)
@@ -256,8 +261,49 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
   function refreshJournal() {
     for (const controller of [readRequest.current, listRequest.current, peersRequest.current, tripsRequest.current, detailRequest.current]) controller?.abort()
     setMail({ ...EMPTY_MAIL }); setPeers([]); closeLetter()
-    setTrips([]); setTripPhase('loading'); setOpenTrip(null); setDetail(null)
+    tripPages.current.cancel()
+    setOpenTrip(null); setDetail(null)
     setMailTick(value => value + 1); setTripTick(value => value + 1)
+  }
+
+  async function loadTripPage(beforeSeq?: number, replace = false) {
+    const controller = replace ? tripPages.current.replace() : tripPages.current.begin()
+    if (!controller) return
+    tripsRequest.current = controller
+    const earlier = beforeSeq !== undefined
+    const cached = tripCache.current
+    setTripError('')
+    setTripDisplay({ phase: earlier ? 'earlier' : 'refreshing' })
+    if (!earlier) {
+      detailRequest.current?.abort(); setOpenTrip(null); setDetail(null)
+      if (!cached.loaded) setTripPhase('loading')
+    }
+    try {
+      const result = await client.trips(dogId, controller.signal, beforeSeq)
+      if (!tripPages.current.isCurrent(controller)) return
+      const cursor = nextTripCursor(result, beforeSeq)
+      const rows = mergeTripPages(earlier ? cached.rows : [], result.trips, dogId)
+      tripCache.current = { dogId, client, rows, loaded: true, cursor }
+      setTrips(rows); setNextBeforeSeq(cursor); setTripPhase('ready'); setTripDisplay({ phase: 'ready' })
+    } catch (reason) {
+      if (!tripPages.current.isCurrent(controller)) return
+      if (accessDenied(reason)) {
+        tripCache.current = { dogId, client, rows: [], loaded: false, cursor: null }
+        setTrips([]); setNextBeforeSeq(null); setOpenTrip(null); setDetail(null)
+        detailRequest.current?.abort()
+        setTripError(messageOf(reason)); setTripPhase('error'); setTripDisplay({ phase: 'ready' })
+      } else if (!cached.loaded) {
+        setTripError(messageOf(reason)); setTripPhase('error'); setTripDisplay({ phase: 'ready' })
+      } else {
+        setTripPhase('ready')
+        setTripDisplay({ phase: 'failed', onRetry: () => { void loadTripPage(beforeSeq, true) } })
+      }
+    } finally { tripPages.current.finish(controller) }
+  }
+
+  function earlierTrips() {
+    const cursor = tripCache.current.cursor
+    if (cursor !== null) void loadTripPage(cursor)
   }
 
   function toggleReveal() {
@@ -332,9 +378,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
       {readError && !openEntry && <p role="alert">{readError} <button onClick={refreshJournal}>重新读取</button></p>}
 
       {tab === 'trips' && <section className={`${s.section} ${embedded && !reducedMotion ? s.turnPage : ''}`} aria-label="旅途">
-        {tripPhase === 'loading' && <p role="status" className={s.notice}>正在翻这一本手账…</p>}
-        {tripPhase === 'error' && <Failure text={tripError} onRetry={() => setTripTick(x => x + 1)} />}
-        {tripPhase === 'ready' && (trips.length === 0
+        {(!currentTripScope || tripPhase === 'loading') && <p role="status" className={s.notice}>正在翻这一本手账…</p>}
+        {currentTripScope && tripPhase === 'error' && <Failure text={tripError} onRetry={() => setTripTick(x => x + 1)} />}
+        {currentTripScope && tripPhase === 'ready' && (trips.length === 0
           ? <Empty text="还没有出过门。等它第一次出发，这里就会记下第一页。" />
           : <div className={s.list}>{trips.map(trip => {
             const outcome = tripOutcome(trip)
@@ -350,6 +396,9 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
               {expanded && <TripDetail detail={detail} onRetry={() => setDetailTick(x => x + 1)} />}
             </article>
           })}</div>)}
+        {currentTripScope && tripPhase === 'ready' && <HistoryControls display={tripDisplay} hasEarlier={nextBeforeSeq !== null}
+          onEarlier={earlierTrips} onRefresh={() => setTripTick(value => value + 1)} />}
+        {currentTripScope && tripPhase === 'ready' && <p className={s.muted}>刷新会回到最新一页，更早的旅途仍可继续翻阅。</p>}
       </section>}
 
       {tab === 'letters' && <section className={`${s.section} ${embedded && !reducedMotion ? s.turnPage : ''}`} aria-label="来往">

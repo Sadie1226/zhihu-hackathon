@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { api, useAppShell } from './shell'
 import { ReferenceActor } from '@/components/v25/presentation'
 import type { DogView } from '@/lib/adoption/view'
+import { identityCopy } from './identity-copy'
 
 export function ProfilePanel() {
   const { session, updateDog } = useAppShell()
@@ -93,13 +94,13 @@ export function SettingsPanel({ active = true }: { active?: boolean }) {
           onChange={(e) => setReducedMotion(e.target.checked)}
         />
       </label>
-      <p className="hint">当前均为静态画面；该偏好会传给后续动画接口。</p>
+      <p className="hint">开启后减少页面翻动和文字渐显，仍可直接阅读内容。</p>
       {Preferences && session?.dog && <Preferences dogId={session.dog.id} reducedMotion={reducedMotion}
         active={active} onClose={closePanel} onCommitted={committed} />}
       <div className="settings-section">
         <h3>账号与授权</h3>
         <p>
-          当前为测试身份，知乎资料为模拟内容。真实知乎登录接入后需要重新领养；测试伙伴不会转入真实账号。
+          {identityCopy(session?.provider).description}
         </p>
         <button
           disabled={busy}
@@ -107,7 +108,7 @@ export function SettingsPanel({ active = true }: { active?: boolean }) {
             void logout()
           }}
         >
-          退出测试身份
+          {identityCopy(session?.provider).logout}
         </button>
         <p role="alert">{error}</p>
       </div>

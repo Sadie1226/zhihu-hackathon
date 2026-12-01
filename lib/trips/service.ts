@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { TRIPS_PER_DAY_MAX, TRIP_MIN_GAP_HOURS } from '../../contracts/types.ts'
 import type { Trip, TripStatus, TripTrigger, Find, Exchange } from '../../contracts/types.ts'
+import type { CloseoutTripPageResponse } from '../../contracts/closeout.ts'
 import { deliverOnTripStart } from '../mailbox/deliver.mjs'
 import { selectActiveWish } from '../wishes/contract.ts'
 import { bindDepartureSnapshot } from './departure-snapshot.ts'
@@ -106,14 +107,27 @@ function tripService(db: DatabaseSync, options: TripOptions) {
     db.prepare('UPDATE trip SET status = ?, ended_at = ? WHERE id = ?').run(status, endedAt, id)
     return ownedTrip(id, scope)
   }
+  function listPage(dogId: string, scope: OwnerScope, limit = 10, beforeSeq?: number): CloseoutTripPageResponse {
+    ownedDog(dogId, scope)
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) conflict('limit 应为 1 到 100 的整数')
+    if (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1)) {
+      conflict('beforeSeq 应为正整数')
+    }
+    // seq is unique within a dog. A strict keyset boundary does not drift when a
+    // newer trip is inserted, and one extra row proves whether another page exists.
+    const rows = (beforeSeq === undefined
+      ? db.prepare('SELECT * FROM trip WHERE dog_id = ? ORDER BY seq DESC LIMIT ?').all(dogId, limit + 1)
+      : db.prepare('SELECT * FROM trip WHERE dog_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
+        .all(dogId, beforeSeq, limit + 1)) as TripRow[]
+    const trips = rows.slice(0, limit).map(tripDto)
+    return { trips, nextBeforeSeq: rows.length > limit ? trips[trips.length - 1].seq : null }
+  }
   return {
     get: ownedTrip,
     list(dogId: string, scope: OwnerScope, limit = 10): Trip[] {
-      ownedDog(dogId, scope)
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) conflict('limit 应为 1 到 100 的整数')
-      return (db.prepare('SELECT * FROM trip WHERE dog_id = ? ORDER BY seq DESC LIMIT ?')
-        .all(dogId, limit) as TripRow[]).map(tripDto)
+      return listPage(dogId, scope, limit).trips
     },
+    listPage,
     create(dogId: string, scope: TripScope, trigger: TripTrigger, scheduledId?: string): Trip {
       return transaction(db, () => {
         ownedDog(dogId, scope)
@@ -212,6 +226,8 @@ export function createTripService(db: DatabaseSync, options: TripOptions = {}) {
   return {
     get: (id: string, sessionId: string) => service.get(id, owner(sessionId)),
     list: (dogId: string, sessionId: string, limit?: number) => service.list(dogId, owner(sessionId), limit),
+    listPage: (dogId: string, sessionId: string, limit?: number, beforeSeq?: number) =>
+      service.listPage(dogId, owner(sessionId), limit, beforeSeq),
     create: (dogId: string, sessionId: string, trigger: TripTrigger) => service.create(dogId, owner(sessionId), trigger),
     schedule(dogId: string, ownerId: string, intentId: string) {
       if (!options.authorizeOwner) throw new Error('Owner scheduling requires a trusted authorizer')
