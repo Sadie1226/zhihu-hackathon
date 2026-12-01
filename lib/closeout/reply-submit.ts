@@ -2,11 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import { statSync } from 'node:fs'
 import path from 'node:path'
 import { parseOwnPhotoUrl, uploadDir } from '../../app/(b)/b6-photo.ts'
-import { writeReply } from '../replies/idempotency.ts'
+import { submitReplyInTransaction } from '../replies/submit.ts'
 import { TripError } from '../trips/service.ts'
 import { authorizedExchange, currentAuth, privateFailure, privateHeaders, sameAuth, unavailable } from './access.ts'
 
-/** Preserve B's old reply core; only add A's new capability guard, no B8 material consumption. */
+/** Integrate B material creation under A11 source authorization; Trip consumption is a later stage. */
 export async function handleCloseoutReply(request: Request, db: DatabaseSync): Promise<Response> {
   try {
     const original = currentAuth(db, request)
@@ -36,15 +36,20 @@ export async function handleCloseoutReply(request: Request, db: DatabaseSync): P
       else photoUrl = verdict.name
     }
     if (!text && !photoUrl) bad()
-    const result = writeReply(db, { source, text, photoUrl }, { authorizeInTransaction() {
+    const result = submitReplyInTransaction(db, { request, source, text, photoUrl, initialAuth: original }, { authorizeInTransaction() {
       const auth = currentAuth(db, request)
       if (!sameAuth(original, auth)) unavailable()
       if (source.kind === 'exchange') authorizedExchange(db, auth, source.id, 'recipient')
       else if (!db.prepare(`SELECT 1 FROM invitation i JOIN dog d ON d.id=i.dog_id
         WHERE i.id=? AND d.owner_id=? AND d.is_sample=0`).get(source.id, auth.ownerId)) unavailable()
     } })
-    if (result.kind === 'failed') throw new Error('Reply write failed')
-    const reply = { ...result.reply, photoUrl: result.reply.photoUrl ? `/api/replies/${encodeURIComponent(result.reply.id)}/photo` : null }
-    return Response.json({ reply, ...(result.kind === 'duplicate' ? { duplicate: true } : {}) }, { headers: privateHeaders })
+    if (!result.ok) {
+      if (result.code === 'NOT_FOUND' || result.code === 'UNAUTHORIZED') unavailable()
+      throw new TripError('CONFLICT', '回应未能写入')
+    }
+    const saved = result.reply.reply
+    const reply = { ...saved, photoUrl: saved.photoUrl ? `/api/replies/${encodeURIComponent(saved.id)}/photo` : null }
+    return Response.json({ reply, ...(result.reply.kind === 'duplicate' ? { duplicate: true } : {}),
+      ...(result.material ? { material: result.material } : {}) }, { headers: privateHeaders })
   } catch (error) { return privateFailure(error) }
 }

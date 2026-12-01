@@ -3,8 +3,8 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
 import { getDatabase } from '@/lib/db/index'
-import { readSessionId } from '@/lib/auth/session'
-import { writeReply } from '@/lib/replies/idempotency'
+import { resolveAuthContext } from '@/lib/auth/session'
+import { submitReplyInTransaction } from '@/lib/replies/submit'
 import { parseOwnPhotoUrl, uploadDir } from '../../b6-photo'
 import { closeoutDatabase } from '@/lib/closeout/access'
 import { handleCloseoutReply } from '@/lib/closeout/reply-submit'
@@ -52,10 +52,13 @@ function uploadedFileExists(name: string): boolean {
 }
 
 export async function POST(request: Request) {
-  const candidateDb = getDatabase()
-  if (closeoutDatabase(candidateDb)) return handleCloseoutReply(request, candidateDb)
-  const sessionId = readSessionId(request)
-  if (!sessionId) return json({ code: 'UNAUTHORIZED', detail: '没有有效会话' }, 401)
+  const db = getDatabase()
+  if (closeoutDatabase(db)) return handleCloseoutReply(request, db)
+  // 初验只作快速拒绝：在 await request.json() 读 body 前取一次 auth 快照。
+  // 真正的放行由事务内 submitReplyInTransaction 实时复验（owner/tokenHash/namespace）。
+  const initialAuth = resolveAuthContext(request, db)
+  if (!initialAuth) return json({ code: 'UNAUTHORIZED', detail: '没有有效会话' }, 401)
+  const sessionId = initialAuth.ownerId
 
   const value: unknown = await request.json().catch(() => null)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -91,14 +94,25 @@ export async function POST(request: Request) {
   }
   if (!text && !photoUrl) return conflict('文字和图片至少给一个')
 
-  const db = getDatabase()
   const problem = sourceProblem(db, source, sessionId)
   if (problem) return problem
 
-  // 幂等写入核心抽到 lib/replies/idempotency，便于直接单测；行为与内联版严格等价：
-  //   首次 200 + 真实 reply；同一来源重复 200 + 原 reply + duplicate；库里 1 行。
-  const result = writeReply(db, { source, text, photoUrl })
-  if (result.kind === 'failed') return conflict('回应未能写入')
-  if (result.kind === 'duplicate') return json({ reply: result.reply, duplicate: true })
-  return json({ reply: result.reply })
+  // 单次事务内完成会话实时复验、reply 幂等写入与材料处理；材料失败不回滚 reply。
+  const result = submitReplyInTransaction(db, {
+    request, source, text, photoUrl, initialAuth,
+  })
+  if (!result.ok) {
+    if (result.code === 'UNAUTHORIZED') return json({ code: 'UNAUTHORIZED', detail: '会话已失效' }, 401)
+    if (result.code === 'NOT_FOUND') return missing('来源不存在或不属于当前会话')
+    return conflict('回应未能写入')
+  }
+  // HTTP 回执保留既有 reply/duplicate 形状。默认 schema8 无材料能力（result.material 缺失）
+  // 时完全回到审查基线 833fbd9 的 {reply[,duplicate]} 语义，不新增 material 字段；
+  // 此路径显式10带材料持久结果；11由上方A适配器保留源绑定照片后回交。
+  const duplicate = result.reply.kind === 'duplicate'
+  return json({
+    reply: result.reply.reply,
+    ...(duplicate ? { duplicate: true } : {}),
+    ...(result.material ? { material: result.material } : {}),
+  })
 }

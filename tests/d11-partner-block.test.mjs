@@ -248,11 +248,13 @@ test('并发两个连接同时屏蔽同一对：一行、一个时间、两份�
       }
       worker.on('message', onMessage)
     })
-    return { ready: waitFor((message) => message.ready === true), done: waitFor((message) => 'ok' in message) }
+    return { worker, ready: waitFor((message) => message.ready === true), done: waitFor((message) => 'ok' in message) }
   })
 
   await Promise.all(runs.map((run) => run.ready))
   const results = await Promise.all(runs.map((run) => run.done))
+  // Do not let the fixture remove SQLite/WAL files before worker connections exit.
+  await Promise.all(runs.map((run) => run.worker.terminate()))
 
   for (const result of results) {
     assert.equal(result.ok, true, `并发调用失败：${JSON.stringify(result)}`)

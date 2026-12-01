@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { setImmediate } from 'node:timers'
 import { observeForeground } from '../components/app-shell/foreground-refresh.ts'
 import { identityCopy } from '../components/app-shell/identity-copy.ts'
 import { identityAccessDenied, readShellResponse } from '../components/app-shell/response.ts'
 
 function visibility() {
-  const source = new EventTarget()
+  const source = new globalThis.EventTarget()
   source.visibilityState = 'visible'
-  source.change = state => { source.visibilityState = state; source.dispatchEvent(new Event('visibilitychange')) }
+  source.change = state => { source.visibilityState = state; source.dispatchEvent(new globalThis.Event('visibilitychange')) }
   return source
 }
 const settled = () => new Promise(resolve => setImmediate(resolve))
