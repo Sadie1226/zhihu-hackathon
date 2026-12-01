@@ -10,6 +10,7 @@ import { createFindStore } from './finds.ts'
 import { createMemorySearchCache } from './search-cache.ts'
 import { blockedBy, searchForTrip } from './search-proof.ts'
 import type { SearchCacheOptions, SearchProvider } from './search-proof.ts'
+import { prepareTripReplyMaterial, assertTripReplyMaterial } from './reply-material.ts'
 
 export type DiscoverySearchOptions = SearchCacheOptions & { experience?: boolean }
 
@@ -26,8 +27,10 @@ export function createTripDiscoverySearch(db: DatabaseSync, provider?: SearchPro
     if (replay) {
       return { ok: true as const, proof: null, proofs: [], httpStatus: null, fetchedAt: null, replay }
     }
+    const material = prepareTripReplyMaterial(db, tripId, scope)
     let candidate: { query: string; category: string } | undefined
-    if (typeof trip.wishText === 'string' && typeof trip.wishCategory === 'string') {
+    if (material) candidate = { query: material.query, category: material.category }
+    else if (typeof trip.wishText === 'string' && typeof trip.wishCategory === 'string') {
       const category = trip.wishCategory
       const query = trip.wishText.trim()
       if (!query || [...query].length > 200 || [...query].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
@@ -49,7 +52,7 @@ export function createTripDiscoverySearch(db: DatabaseSync, provider?: SearchPro
     const profile = readProfile()
     if (!profile) throw new TripError('NOT_FOUND', '这条记录不在这里')
     // Explicit wishes retain the existing search selection. Learned attention cannot displace them.
-    const history = experience && typeof trip.wishText !== 'string' ? readExperienceHistory(db, tripId, scope) : null
+    const history = experience && !material && typeof trip.wishText !== 'string' ? readExperienceHistory(db, tripId, scope) : null
     const initialAuth = scope instanceof Request ? resolveAuthContext(scope, db)?.tokenHash : null
     const assertCurrent = () => {
       if (scope instanceof Request && (!initialAuth || resolveAuthContext(scope, db)?.tokenHash !== initialAuth)) {
@@ -67,8 +70,15 @@ export function createTripDiscoverySearch(db: DatabaseSync, provider?: SearchPro
         throw new TripError('CONFLICT', '这次出行的选择依据已变化，请重试')
       }
     }
+    const materialAuth = scope instanceof Request ? resolveAuthContext(scope, db)?.tokenHash : null
+    const assertMaterialCurrent = material ? () => {
+      if (scope instanceof Request && (!materialAuth || resolveAuthContext(scope, db)?.tokenHash !== materialAuth)) {
+        throw new TripError('NOT_FOUND', '这条记录不在这里')
+      }
+      assertTripReplyMaterial(db, material, scope)
+    } : undefined
     return searchForTrip({ tripId, dogId: trip.dogId, ownerId: trip.ownerId, intentId: trip.intentId,
-      ...candidate, blockedTopics }, provider, { cache, now, ...(history && { experience: {
+      ...candidate, blockedTopics }, provider, { cache, now, assertMaterialCurrent, ...(history && { experience: {
         selection: { context: { dogId: trip.dogId, tags: JSON.parse(String(profile.tags)) as PersonalityTag[],
           blockedTopics, history: { dogId: trip.dogId, sourceIds: history.entries.map(entry => entry.sourceId) } }, history },
         assertCurrent,

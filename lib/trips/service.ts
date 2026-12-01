@@ -172,14 +172,17 @@ function tripService(db: DatabaseSync, options: TripOptions) {
         // Resolve at actual departure, under this write lock, so a wish revoked
         // while pending cannot become the provenance of a future trip.
         const scheduledOwner = scope.kind === 'owner' && id.startsWith(scheduledOwnerPrefix)
-        const topics = scheduledOwner ? readBlockedTopics(
+        const a4Auto = scope.kind === 'owner' && trip.trigger === 'auto' &&
+          !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trip_reply_material'").get()
+        const prioritize = scheduledOwner || a4Auto
+        const topics = prioritize ? readBlockedTopics(
           db.prepare('SELECT blocked_topics FROM dog WHERE id=?').get(trip.dogId)?.blocked_topics,
         ) : []
-        const wish = scope.kind === 'owner' && (scheduledOwner || trip.trigger === 'wish')
+        const wish = scope.kind === 'owner' && (prioritize || trip.trigger === 'wish')
           ? selectActiveWish(db, trip.dogId, scope.sessionId, candidate =>
-            !scheduledOwner || (!blockedBy(topics, candidate.text, candidate.category) &&
+            !prioritize || (!blockedBy(topics, candidate.text, candidate.category) &&
               ['owner', 'collection'].includes(candidate.source))) : null
-        const trigger = scheduledOwner && wish ? 'wish' : trip.trigger
+        const trigger = prioritize && wish ? 'wish' : trip.trigger
         db.prepare("UPDATE trip SET status = 'running', started_at = ?, wish_id = ?, trigger = ? WHERE id = ?")
           .run(at, wish?.id ?? null, trigger, id)
         const { deliveredIds } = deliverOnTripStart(db, trip.dogId, trip.seq, at)

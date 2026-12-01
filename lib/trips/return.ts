@@ -11,6 +11,7 @@ import { blockedBy } from './search-proof.ts'
 import { seedIntentTripId } from './seed-event-scope.ts'
 import { createTripService, isTerminal, sampleTripLifecycle } from './service.ts'
 import type { TerminalStatus } from './service.ts'
+import { consumeTripReplyMaterial } from './reply-material.ts'
 
 type Input = { tripId: string; dogId: string }
 type Scope = { kind: 'owner'; ownerId: string } | { kind: 'seed' }
@@ -159,6 +160,7 @@ export function createTripReturn(db: DatabaseSync, options: Options) {
       if (!message || message.tripId !== trip.id || message.createdAt !== ended.endedAt ||
           (message.mentionsFindId !== null && !allowedFindIds.includes(message.mentionsFindId))) throw integrity()
       if (blockedBy(topicsFor(trip), message.text)) throw changed()
+      if (scope.kind === 'owner') consumeTripReplyMaterial(db, trip.id, scope.ownerId, message, current.input.finds, ended.endedAt)
       return { status: 'confirmed', trip: ended, message, replayed: false }
     })
   }

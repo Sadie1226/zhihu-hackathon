@@ -13,6 +13,7 @@ import type { OwnerFindScope, SeedFindScope } from './find-scope.ts'
 import { readOccurrenceFact } from './occurrence-facts.ts'
 import { isFreshSearchTime } from './search-cache.ts'
 import { requireSeedDiscoveryTrip } from './seed-event-scope.ts'
+import { recordTripReplyMaterialDiscovery } from './reply-material.ts'
 import {
   blockedBy, blockedByNormalizedText, eligibleSearchInput, normalizeBlockedText, proofTripId, verifiedSearchInput,
 } from './search-proof.ts'
@@ -330,6 +331,7 @@ export function createFindStore(db: DatabaseSync, options: { now?: () => Date } 
       return { finds: result.map(({ row }) => row), eventOmission, confirmation: null }
     }
     insertDiscoveryReceipt(db, trip, trip.at, result)
+    if (ownerId !== null) recordTripReplyMaterialDiscovery(db, tripId, ownerId, trip.intentId, trip.at)
     const checked = replayBatch(trip)
     if (!checked || checked.finds.length !== result.length) throw new DiscoveryReceiptIntegrityError()
     return { ...checked, eventOmission, confirmation: { ...checked.confirmation, replayed: false } }

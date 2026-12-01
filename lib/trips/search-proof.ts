@@ -17,7 +17,7 @@ type SearchScope = { tripId: string; dogId: string; ownerId: string }
 type SearchQuery = SearchScope & { query: string; category: string; blockedTopics: string[] }
 type ExecutionScope = SearchScope & { intentId: string }
 type Evidence = ExecutionScope & { query: string; category: string; fetchedAt: string; input: Readonly<FindInput>;
-  assertSelectionCurrent?: () => void }
+  assertSelectionCurrent?: () => void; assertMaterialCurrent?: () => void }
 type Degradation = { code: 'AUTH' | 'RATE_LIMITED'; alert: boolean }
 export type SearchCacheOptions = { cache?: SearchCache; now?: () => Date }
 /** Internal server dependency, never read from HTTP input. Rechecked under the store write lock. */
@@ -68,7 +68,8 @@ function verifiedContent(item: SearchContent): Readonly<SearchContent> {
 }
 
 function success(context: SearchQuery & ExecutionScope, items: readonly Readonly<SearchContent>[], sourceMode: 'live' | 'cache',
-  fetchedAt: string | null, httpStatus: number | null, degradation?: Degradation, experience?: ExperienceSearch): ProofResult {
+  fetchedAt: string | null, httpStatus: number | null, degradation?: Degradation, experience?: ExperienceSearch,
+  assertMaterialCurrent?: () => void): ProofResult {
   const proofs: SearchProof[] = []
   if (fetchedAt !== null && !blockedBy(context.blockedTopics, context.query, context.category)) {
     let selected = items
@@ -92,7 +93,7 @@ function success(context: SearchQuery & ExecutionScope, items: readonly Readonly
       const { tripId, dogId, ownerId, intentId, query, category } = context
       evidence.set(proof, { tripId, dogId, ownerId, intentId, query, category, fetchedAt,
         input: Object.freeze({ ...item, tripId, kind: 'zhihu', sourceMode, assetPath: null }),
-        assertSelectionCurrent: experience?.assertCurrent })
+        assertSelectionCurrent: experience?.assertCurrent, assertMaterialCurrent })
       proofs.push(proof)
     }
   }
@@ -125,7 +126,8 @@ async function storeResult(cache: SearchCache, key: string, ownerId: string,
 
 /** C5 is called once. Only AUTH and RATE_LIMITED may select a previously verified result. */
 export async function searchForTrip(context: SearchQuery & { intentId?: string }, provider?: SearchProvider,
-  { cache, now = () => new Date(), experience }: SearchCacheOptions & { experience?: ExperienceSearch } = {}): Promise<ProofResult> {
+  { cache, now = () => new Date(), experience, assertMaterialCurrent }: SearchCacheOptions & {
+    experience?: ExperienceSearch; assertMaterialCurrent?: () => void } = {}): Promise<ProofResult> {
   const execution = { ...context, intentId: ownerDiscoveryIntent(context.tripId, context.intentId) }
   try {
     const search = provider ?? (await import('../zhihu/index.ts')).searchZhihu
@@ -140,7 +142,7 @@ export async function searchForTrip(context: SearchQuery & { intentId?: string }
       if (cache && (code === 'AUTH' || code === 'RATE_LIMITED')) {
         const record = await cachedResult(cache, key, context.ownerId, now)
         return success(execution, record?.items ?? [], 'cache', record?.fetchedAt ?? null, result.httpStatus,
-          { code, alert: result.alert }, experience)
+          { code, alert: result.alert }, experience, assertMaterialCurrent)
       }
       return { ok: false, error: result.error, httpStatus: result.httpStatus, fallback: result.fallback, alert: result.alert }
     }
@@ -151,7 +153,7 @@ export async function searchForTrip(context: SearchQuery & { intentId?: string }
     const items = rawItems.map(verifiedContent)
     if (cache) await storeResult(cache, key, context.ownerId, fetchedAt,
       items.filter(item => !blockedBy(context.blockedTopics, item.title, item.excerpt ?? '')), now)
-    return success(execution, items, 'live', fetchedAt, httpStatus, undefined, experience)
+    return success(execution, items, 'live', fetchedAt, httpStatus, undefined, experience, assertMaterialCurrent)
   } catch {
     return { ok: false, error: network(), httpStatus: null, fallback: null, alert: false }
   }
@@ -166,6 +168,7 @@ export function eligibleSearchInput(proof: SearchProof, scope: ExecutionScope, b
     throw new TripError('CONFLICT', '发现来源验证未通过')
   }
   value.assertSelectionCurrent?.()
+  value.assertMaterialCurrent?.()
   if (value.input.sourceMode === 'cache' && !isFreshSearchTime(value.fetchedAt, Date.parse(at))) return null
   if (blockedBy(blockedTopics, value.query, value.category, value.input.title, value.input.excerpt ?? '')) return null
   const query = normalizeBlockedText(value.query)

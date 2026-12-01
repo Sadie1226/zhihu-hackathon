@@ -44,6 +44,12 @@ export function readReplyMaterialSource(db: DatabaseSync, request: Request, repl
  if (!db.isTransaction) return conflict('需要调用方写事务内复验')
  const auth = resolveAuthContext(request, db)
  if (!auth) return missing()
+ return readReplyMaterialSourceForOwner(db, auth.ownerId, replyId)
+}
+/** Trusted server owner scope only. HTTP callers must use the original Request wrapper above. */
+export function readReplyMaterialSourceForOwner(db: DatabaseSync, ownerId: string, replyId: string): ReplyMaterialSource {
+ if (!db.isTransaction) return conflict('需要调用方写事务内复验')
+ if (!ownerId) return missing()
  const row = db.prepare('SELECT * FROM reply WHERE id=?').get(replyId) as ReplyCore | undefined
  if (!row || Boolean(row.invitation_id) === Boolean(row.exchange_id)) return missing()
  let dogId: string
@@ -67,7 +73,7 @@ export function readReplyMaterialSource(db: DatabaseSync, request: Request, repl
  }
  const dog = db.prepare('SELECT owner_id,blocked_topics,is_sample FROM dog WHERE id=?').get(dogId) as
   { owner_id: string | null; blocked_topics: string | null; is_sample: number } | undefined
- if (!dog || dog.owner_id !== auth.ownerId || dog.is_sample !== 0) return missing()
+ if (!dog || dog.owner_id !== ownerId || dog.is_sample !== 0) return missing()
  if (exchangeSource) {
   if (!exchangeSource.delivered_at) return conflict('这条交换还没送达')
   let payload: unknown
@@ -84,11 +90,11 @@ export function readReplyMaterialSource(db: DatabaseSync, request: Request, repl
    JOIN dog peer ON peer.id=? WHERE r.is_blocked=1 AND (
     ((a.id=? OR a.owner_id=?) AND (b.id=peer.id OR (peer.owner_id IS NOT NULL AND b.owner_id=peer.owner_id))) OR
     ((b.id=? OR b.owner_id=?) AND (a.id=peer.id OR (peer.owner_id IS NOT NULL AND a.owner_id=peer.owner_id)))) LIMIT 1`)
-   .get(peerId, dogId, auth.ownerId, dogId, auth.ownerId)
+   .get(peerId, dogId, ownerId, dogId, ownerId)
   if (denied) return missing()
  }
  if (blocked(blockedTopics, row.text, ...sourceTexts)) return conflict('回应材料命中当前屏蔽规则')
- return { reply: replyDto(row), dogId, ownerId: auth.ownerId, blockedTopics }
+ return { reply: replyDto(row), dogId, ownerId, blockedTopics }
 }
 /** Object-form alias for consumers that prefer an explicit scope argument. */
 export function resolveReplyMaterialSource(db: DatabaseSync, input: { request: Request; replyId: string }): ReplyMaterialSource {
