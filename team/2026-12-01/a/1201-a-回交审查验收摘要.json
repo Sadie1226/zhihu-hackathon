@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-01",
+  "refs_before": {
+    "main": "833fbd91f916cce2dafbc1c3db3faacb57876535",
+    "a-requests-cde-1123": "08f12a1251022db2d8cf4badcb0411e665113e81",
+    "a-closeout-read-1130": "d895e23340b42a899b4e538c3d7b50c6816d6ba2",
+    "b-1130": "4038147a1748acdcb7c3dfee8b5277a9e058463e",
+    "d11-block-service-1130": "830a086f1510d88f23bb3a457ed126a252c70900",
+    "d12-read-chain-audit-1201": "8eec41e2bac7b189c78f64021f3e2d0b9a2392b6",
+    "e-closeout-proof-20261201": "67aa9fff83ae560a249604c91af04f2a53827eb9"
+  },
+  "B": {
+    "code": "accepted pending integration",
+    "special": 35,
+    "full": 479,
+    "old_failure_probes": 2,
+    "commit_authorization_probes": 2,
+    "http": "default8 + explicit10 reply/material subflow passed",
+    "not_verified": "A11 combination and Trip actual consumption"
+  },
+  "D": {
+    "D11_tests": 10,
+    "D12_with_A_tests": 45,
+    "scope": "direct handler, service, SQLite; not fresh HTTP/browser/D5"
+  },
+  "E": {
+    "tests": 39,
+    "fixture_widths": [
+      320,
+      375,
+      1440
+    ],
+    "fixture_categories_per_width": 9,
+    "fixture_api_requests": 0,
+    "formal_evidence": "author JSON/screenshots reviewed, runner absent, not independently rerun"
+  },
+  "A": {
+    "published_candidate": "d895e23340b42a899b4e538c3d7b50c6816d6ba2",
+    "live_checks": 35,
+    "business_http_mocked": false,
+    "HMR_stabilized": true,
+    "identity": "development HTTP; prepared dogs; explicit simulated second owner session"
+  },
+  "A05_gap": {
+    "stored": 53,
+    "firstStatus": 200,
+    "visible": 50,
+    "hasNextCursor": false,
+    "cursorStatus": 409,
+    "cursorBody": {
+      "code": "CONFLICT",
+      "detail": "请求参数不符合出行接口",
+      "retriable": false
+    },
+    "conclusion": "A05 product gap reproduced, pagination not accepted"
+  },
+  "next": [
+    "A05 cursor/51+ then foreground refresh",
+    "E after fixed A05 API/write scope",
+    "A serial B3 integration with 8/10/11 and block/photo guard",
+    "A4 fixed actual consumption then D5 then A6"
+  ],
+  "business_merge_performed": false,
+  "deployment_or_active_database_change": false
+}
