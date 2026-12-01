@@ -64,7 +64,12 @@ function writeFirstBlock(db: DatabaseSync, authorized: AuthorizedPartnerBlock): 
   const blockedAt = new Date().toISOString()
 
   if (authorized.storage === 'relation') {
-    // 带 is_blocked=0 条件：锁内不该有人改过，但万一改了，宁可报错也不要覆盖别人的时间。
+    // 带 is_blocked=0 条件：锁内理论上不会有人改过，但零命中就宁可报错，也不要覆盖别人写的时间。
+    // 零命中的成因不止「有写入绕过了锁」—— `RAISE(IGNORE)` 触发器、被别的连接改过、
+    // 甚至表结构异常都能造成同一结果，所以这里只说「写入没能命中唯一那一行」，
+    // 不推断具体原因。它属于**存储层/写入一致性异常**，不是用户请求格式错：
+    // 抛普通 Error 交给 A 的 adapter 映射成 NETWORK/503/可重试，而不是 CONFLICT/409。
+    // （A 已用真实 UPDATE 触发器验证 503 且不假成功，见 1130-a-给D-回复。）
     const result = db.prepare(`UPDATE relation SET is_blocked = 1, blocked_at = ?
        WHERE dog_a = ? AND dog_b = ? AND is_blocked = 0`)
       .run(blockedAt, authorized.dogA, authorized.dogB)

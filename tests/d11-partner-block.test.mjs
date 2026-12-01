@@ -1,9 +1,19 @@
 /**
  * d11 屏蔽写服务 —— D 自己的回归，补 A 的公共验收（`scripts/a01/verify-d-service.mjs`）没覆盖的三处：
  *
- *   1. **锁等待期间撤销**：初验通过、还没拿到写锁时会话被撤销 —— 必须在锁内拦住；
- *   2. **持锁后源变化**：初验时那封来信已到达，取到锁时它变了（撤销投递 / 换了收件人）—— 必须拒绝；
- *   3. **并发回执**：两个真连接同时屏蔽同一对 —— 只能一行、一个时间，两边都拿到同一份回执。
+ *   1. **时序注入 · 初验后取锁前撤销**：会话在 `preparePartnerBlock` 之后、`BEGIN IMMEDIATE`
+ *      之前被撤销 —— 必须在锁内复验里拦住；
+ *   2. **时序注入 · 初验后取锁前源变化**：那封来信在同一个窗口里被撤销投递或换了收件人 —— 必须拒绝；
+ *   3. **独立连接并发启动**：两个 worker 各开一条连接启动屏蔽同一对 —— 只能一行、一个时间，
+ *      两边都拿到同一份回执。
+ *
+ * ⚠ 口径（A 11-30 指出，别写大）：第 1、2 条的注入点是**执行到 `BEGIN IMMEDIATE` 的那一刻**，
+ * 它证明的是「初验之后、取锁之前状态变了，锁内复验仍然抓得住」。
+ * 这**不等于**真实锁等待 —— 它不覆盖「本连接已持有写锁、被别的连接真挡住等锁」或
+ * 「持锁期间被别人改」。真实等锁的证据在 A 侧（独立连接 5/5），本轮不重复取证。
+ *
+ * ⚠ 第 3 条同理：两个 worker 是**独立连接并发启动**，没有 go 屏障保证二者在同一瞬间争锁。
+ * 它证明的是「并发/重入下幂等与回执一致」，不承诺「必然同时争锁」。
  *
  * 另外补两条 A 只写进合同、没写成用例的：
  *   · 旧 8 + 无 relation → 明确 CONFLICT，**不假造表、不假造关系**；
@@ -15,6 +25,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { clearTimeout, setTimeout } from 'node:timers'
 import { Worker } from 'node:worker_threads'
 import { DatabaseSync } from 'node:sqlite'
 import { blockPartner } from '../lib/social/relations.ts'
@@ -46,10 +57,11 @@ function fixture(t, versions, withRelation) {
 }
 
 /**
- * 把「取写锁」这一瞬间挖出来做注入点：初验已完成，`BEGIN IMMEDIATE` 还没执行。
+ * 时序注入点：把状态变化钉在「初验已完成、`BEGIN IMMEDIATE` 尚未执行」那一瞬。
  *
- * 这不是伪造链路 —— 撤销与源变化都由真实函数/真实 SQL 完成，只是把发生时机钉在
- * 那个窗口上。不这样做，这个窗口在不加 sleep 的情况下根本打不中。
+ * 这不是伪造链路 —— 撤销与源变化都由真实函数/真实 SQL 完成，只是固定发生时点；
+ * 不加注入的话，这个窗口在不 sleep 的前提下根本打不中。
+ * 但它只是**时序注入**，不是真实锁等待：本连接此刻并没有持有写锁，也没有被谁挡住。
  * 除 `exec` 外所有方法都绑回真实连接，保住 `isTransaction` 这类 getter 的语义。
  */
 function probeAtLockAcquire(db, hook) {
@@ -172,10 +184,10 @@ test('第三方 / 未登录 / 在途：一律 NOT_FOUND，且一行都不写', (
   assert.equal(db.prepare('SELECT count(*) n FROM partner_block').get().n, 0)
 })
 
-test('锁等待期间撤销会话：锁内复验拦下，不留下半条记录', (t) => {
+test('时序注入 · 初验后取锁前撤销会话：锁内复验拦下，不留下半条记录', (t) => {
   const { db, input } = fixture(t, closeoutMigrations, false)
 
-  // 初验已通过（prepare 在 BEGIN 之前跑完），取锁的这一刻会话被撤销。
+  // 初验已通过（prepare 在 BEGIN 之前跑完），进入 BEGIN IMMEDIATE 的那一刻会话被撤销。
   const probed = probeAtLockAcquire(db, () => revokeSession(input.request, db))
   assert.throws(() => blockPartner(probed, input), notFound)
 
@@ -189,7 +201,7 @@ test('锁等待期间撤销会话：锁内复验拦下，不留下半条记录',
   assert.equal(blockPartner(clean.db, clean.input).blocked, true)
 })
 
-test('持锁后源变化：撤销投递或换收件人，都不再算合法来源', (t) => {
+test('时序注入 · 初验后取锁前源变化：撤销投递或换收件人，都不再算合法来源', (t) => {
   for (const mutate of [
     "UPDATE exchange SET delivered_at = NULL WHERE id = 'incoming'",
     "UPDATE exchange SET to_dog = 'dog_c' WHERE id = 'incoming'",
@@ -230,30 +242,65 @@ test('外层已开事务时直接拒绝，不接管别人的事务', (t) => {
   assert.equal(blockPartner(db, input).blocked, true)
 })
 
-test('并发两个连接同时屏蔽同一对：一行、一个时间、两份相同回执', async (t) => {
+/** worker 等结果的上界：`busy_timeout` 是 15s，留一倍余量。超时算失败，不算慢。 */
+const WORKER_TIMEOUT_MS = 30_000
+
+/**
+ * 等 worker 的一条消息，三条出路都封死：
+ *   · 等到 → resolve；· `error` → reject（异常没被 worker 自己接住）；
+ *   · `exit` → reject（没给结果就退出）；· 超时 → reject（坏 worker 不许把测试挂死）。
+ * 后两者正是 A 指出的缺口：原来的实现只有 `message` 一条路，worker 提前死掉时
+ * 测试会一直等下去，看起来像卡住而不是像失败。
+ */
+function waitForWorker(worker, predicate, label) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      worker.off('message', onMessage)
+      worker.off('error', onError)
+      worker.off('exit', onExit)
+      fn(value)
+    }
+    const onMessage = (message) => { if (predicate(message)) finish(resolve, message) }
+    const onError = (error) => finish(reject, new Error(`${label} worker 抛错：${error.message}`))
+    const onExit = (code) => finish(reject, new Error(`${label} worker 没给结果就退出（code=${code}）`))
+    const timer = setTimeout(
+      () => finish(reject, new Error(`${label} worker 超过 ${WORKER_TIMEOUT_MS}ms 没有结果`)),
+      WORKER_TIMEOUT_MS,
+    )
+    worker.on('message', onMessage)
+    worker.on('error', onError)
+    worker.on('exit', onExit)
+  })
+}
+
+test('两个独立连接并发启动屏蔽同一对：一行、一个时间、两份相同回执', async (t) => {
   const { db, path, owner, peer } = fixture(t, closeoutMigrations, false)
   const runs = [
-    { dogId: owner.id, exchangeId: 'incoming', cookie: owner.cookie },
-    { dogId: peer.id, exchangeId: 'reverse', cookie: peer.cookie },
+    { dogId: owner.id, exchangeId: 'incoming', cookie: owner.cookie, label: '正向' },
+    { dogId: peer.id, exchangeId: 'reverse', cookie: peer.cookie, label: '反向' },
   ].map((workerData) => {
     const worker = new Worker(new URL('./helpers/d11-block-worker.mjs', import.meta.url), { workerData: { ...workerData, path } })
     t.after(() => worker.terminate())
-    // 同一个 'message' 事件只会被 once 抓一次，所以两个状态各用一个带条件的等待，
-    // 不能对同一个事件挂两个 once —— 那样 ready 和 done 会拿到同一条消息。
-    const waitFor = (predicate) => new Promise((resolve) => {
-      const onMessage = (message) => {
-        if (!predicate(message)) return
-        worker.off('message', onMessage)
-        resolve(message)
-      }
-      worker.on('message', onMessage)
-    })
-    return { ready: waitFor((message) => message.ready === true), done: waitFor((message) => 'ok' in message) }
+    // ready 也要接受失败回执：开库就失败时应当立刻红，而不是干等到超时。
+    const ready = waitForWorker(worker, (message) => message.ready === true || 'ok' in message, workerData.label)
+    const done = waitForWorker(worker, (message) => 'ok' in message, workerData.label)
+    // 失败路径下只有一个 promise 会被 await，另一个会变成未处理拒绝、盖住真正的错因。
+    // 挂影子消费者只为消掉噪声，原 promise 仍是 rejected，await 时照常抛。
+    ready.catch(() => undefined)
+    done.catch(() => undefined)
+    return { label: workerData.label, ready, done }
   })
 
-  await Promise.all(runs.map((run) => run.ready))
-  const results = await Promise.all(runs.map((run) => run.done))
+  const readyMessages = await Promise.all(runs.map((run) => run.ready))
+  for (const [index, message] of readyMessages.entries()) {
+    if ('ok' in message) assert.fail(`${runs[index].label} worker 未就绪就失败：${JSON.stringify(message)}`)
+  }
 
+  const results = await Promise.all(runs.map((run) => run.done))
   for (const result of results) {
     assert.equal(result.ok, true, `并发调用失败：${JSON.stringify(result)}`)
     assert.equal(result.receipt.blocked, true)
