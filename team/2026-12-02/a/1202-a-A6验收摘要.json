@@ -99,5 +99,7 @@
   "code_findings": "two recovery P2 fixed and independently verified",
   "main_changed": false,
   "active_db_changed": false,
-  "release_ready": false
+  "release_ready": false,
+  "candidate_head": "65e0b80249eeb5a152f91f7ae31667f73233fa89",
+  "remote_paths_verified": 1664
 }
