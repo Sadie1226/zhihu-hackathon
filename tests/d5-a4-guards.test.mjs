@@ -5,8 +5,12 @@
  * 这里验的是**绕过服务层之后还能不能乱来** —— 库层硬约束、越权 scope、
  * 无能力库的降级、已消费材料的排他性。
  *
- * 全部为模块级（直接调 lib/trips/reply-material.ts + 裸 SQL），
- * 不是真实 HTTP、不是真机、不是真实知乎；结论边界见回执。
+ * 边界（A 在 1201 审查里点名要求写清）：
+ * - 模块级，直接调 lib/trips/reply-material.ts 与裸 SQL；不是真实 HTTP、不是真机、不是真实知乎。
+ * - fixture 里的 Find / receipt / reply / material 全部由本文件**合成**后按契约形状写入，
+ *   用来复现「持久化状态一旦如此，消费逻辑会怎样」。它们**不是**生产 SearchProof、
+ *   不是 executor、不是 return 链的产物，不能当作「真实成功链已验」。
+ * - 真实 Next 入口见 scripts/d5-a4/http-gate.mjs；成功搜索链未验，见回执。
  */
 
 import assert from 'node:assert/strict'
@@ -47,7 +51,11 @@ function fixture(t, versions = a4Migrations) {
 
   const binding = (id = 'trip_a') => db.prepare('SELECT * FROM trip_reply_material WHERE trip_id=?').get(id)
 
-  /** 走真实证据链：3 个同查询的 confirmed Find + 对应 receipt。 */
+  /**
+   * 受控准备：按 discovery-receipt 的契约形状写入 receipt + 3 条同查询的 Find。
+   * 这不是真实搜索的产物 —— 它只保证「如果 receipt 与 Find 的关系成立，后续消费逻辑如何判断」。
+   * 真实 SearchProof / 网络来源 / executor 链路不在本文件范围内。
+   */
   function discovery(tripId = 'trip_a', selection, intentId = ownerDiscoveryIntent(tripId)) {
     const finds = [1, 2, 3].map(i => ({ id: `find_${tripId}_${i}`, tripId, kind: 'zhihu', title: `秋天景色${i}`,
       excerpt: null, sourceUrl: `https://www.zhihu.com/question/${i}`, sourceMode: 'live',
@@ -341,4 +349,241 @@ test('D5-A4 证据被改坏（Find 内容或 receipt 成员）都不许消费', 
   two.db.exec('COMMIT')
   assert.equal(two.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
     .get(second.selected.materialId).consumed_trip_id, 'trip_a')
+})
+
+// ───────────── 组 5：拒绝时的写痕迹（事务内观察 + 调用者 COMMIT 探针） ─────────────
+
+/**
+ * 「拒绝后 ROLLBACK 再比较」只能证明调用方整体回滚，不能证明 helper 自己没写。
+ * 这里在 helper 抛错后**不回滚**：先在事务内读一次，再故意 COMMIT 一次。
+ * 若 helper 在抛错前留下半行，COMMIT 会把它固化下来 —— ROLLBACK 掩盖不了。
+ *
+ * 注意：提交一个已经失败的事务不是生产用法，这里只是取证探针。
+ * 生产调用方仍应整事务 ROLLBACK（上面几条用例覆盖了正常用法）。
+ */
+function probeNoTrace(f, run, tripId = 'trip_a') {
+  const snapshot = () => ({
+    binding: f.db.prepare('SELECT * FROM trip_reply_material WHERE trip_id=?').get(tripId) ?? null,
+    materials: f.db.prepare('SELECT id,consumed_trip_id,consumed_at FROM reply_material ORDER BY id').all(),
+    trip: f.db.prepare('SELECT status,ended_at FROM trip WHERE id=?').get(tripId),
+  })
+  const before = snapshot()
+  f.db.exec('BEGIN IMMEDIATE')
+  let caught
+  try { run() } catch (error) { caught = error }
+  assert.ok(caught, '探针必须真的看到拒绝，否则这条用例什么都没验')
+  const inside = snapshot()
+  f.db.exec('COMMIT')
+  return { error: caught, before, inside, afterCommit: snapshot() }
+}
+
+test('D5-A4 撤销后拒绝：事务内与 COMMIT 后都不留消费痕迹', (t) => {
+  const f = fixture(t)
+  const { selected, finds } = ready(f)
+  f.db.prepare('UPDATE reply_material SET revoked_at=? WHERE id=?').run(confirmed, selected.materialId)
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT') // finish 只造 done+Message，先落库再开探针事务
+
+  const probe = probeNoTrace(f, () =>
+    consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended))
+
+  assert.equal(probe.error.code, 'CONFLICT')
+  assert.deepEqual(probe.inside.binding, probe.before.binding, 'helper 抛错前不许写绑定行')
+  assert.deepEqual(probe.inside.materials, probe.before.materials, 'helper 抛错前不许落消费时间')
+  assert.deepEqual(probe.afterCommit, probe.before, 'COMMIT 之后依然与拒绝前逐字段相同')
+})
+
+test('D5-A4 屏蔽后拒绝：事务内与 COMMIT 后都不留消费痕迹', (t) => {
+  const f = fixture(t)
+  const { finds } = ready(f)
+  f.db.prepare(`INSERT INTO relation(id,dog_a,dog_b,first_met_at,last_met_at,met_count,is_blocked,blocked_at)
+    VALUES('pair_ab','dog_a','dog_b',?,?,1,1,?)`).run(before, before, confirmed)
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT') // finish 只造 done+Message，先落库再开探针事务
+
+  const probe = probeNoTrace(f, () =>
+    consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended))
+
+  assert.ok(['NOT_FOUND', 'CONFLICT'].includes(probe.error.code))
+  assert.deepEqual(probe.inside.binding, probe.before.binding)
+  assert.deepEqual(probe.inside.materials, probe.before.materials)
+  assert.deepEqual(probe.afterCommit, probe.before, '屏蔽只该拦下，不该在库里留下任何消费痕迹')
+})
+
+test('D5-A4 脏证据拒绝：事务内与 COMMIT 后都不留消费痕迹', (t) => {
+  const f = fixture(t)
+  const { finds } = ready(f)
+  f.db.prepare("UPDATE find SET title='被改过的标题' WHERE id=?").run(finds[0].id)
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT') // finish 只造 done+Message，先落库再开探针事务
+
+  const probe = probeNoTrace(f, () =>
+    consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended))
+
+  assert.equal(probe.error.code, 'CONFLICT')
+  assert.deepEqual(probe.inside.binding, probe.before.binding)
+  assert.deepEqual(probe.afterCommit, probe.before)
+})
+
+// ───────────── 组 6：口径实证 —— 屏蔽没有库层兜底 ─────────────
+
+/**
+ * A 在 1201 审查里指出：「撤销、屏蔽、消费排他各三层」不准确。
+ * 这条用例把事实钉住：
+ *   - 撤销：绕开 helper 直接写 reply_material，被 `reply_material_consume` 触发器挡住 → 有库层兜底；
+ *   - 屏蔽：同样绕开 helper 直接写，**成功** → 库层完全不看 relation.is_blocked / partner_block。
+ * 所以屏蔽只有应用层一处判定（current → readReplyMaterialSourceForOwner 内的两条查询）。
+ *
+ * 这不是「允许这样写」，是证明这道约束**不存在**，因此不能对外称屏蔽有 SQL 兜底。
+ */
+test('D5-A4 口径实证：撤销有库层兜底，屏蔽没有（拦截只来自应用层）', (t) => {
+  const consumeDirectly = (db, materialId) => db.prepare(
+    'UPDATE reply_material SET consumed_trip_id=?,consumed_at=? WHERE id=?'
+  ).run('trip_a', ended, materialId)
+
+  // ── 撤销：裸写被触发器挡下 ──
+  const revoked = fixture(t)
+  const r = ready(revoked)
+  revoked.db.prepare('UPDATE reply_material SET revoked_at=? WHERE id=?').run(confirmed, r.selected.materialId)
+  finish(revoked, 'trip_a', r.finds)
+  revoked.db.exec('COMMIT')
+  assert.throws(() => consumeDirectly(revoked.db, r.selected.materialId),
+    /consumption requires same dog done trip/,
+    '撤销状态由 reply_material_consume 触发器兜底')
+  assert.equal(revoked.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(r.selected.materialId).consumed_trip_id, null)
+
+  // ── 屏蔽：同样的裸写会过，因为库层没有对应条件 ──
+  const blocked = fixture(t)
+  const b = ready(blocked)
+  blocked.db.prepare(`INSERT INTO relation(id,dog_a,dog_b,first_met_at,last_met_at,met_count,is_blocked,blocked_at)
+    VALUES('pair_ab','dog_a','dog_b',?,?,1,1,?)`).run(before, before, confirmed)
+  const message = finish(blocked, 'trip_a', b.finds)
+  blocked.db.exec('COMMIT')
+
+  // 应用层会拒 —— 这是当前唯一的拦截点。
+  blocked.db.exec('BEGIN IMMEDIATE')
+  assert.throws(() => consumeTripReplyMaterial(blocked.db, 'trip_a', blocked.a.sessionId, message, b.finds, ended),
+    (error) => ['NOT_FOUND', 'CONFLICT'].includes(error.code))
+  blocked.db.exec('ROLLBACK')
+
+  // 绕开应用层就没人拦了：库层照样接受这次消费。
+  const result = consumeDirectly(blocked.db, b.selected.materialId)
+  assert.equal(result.changes, 1, '库层没有屏蔽约束，裸写会成功')
+  assert.equal(blocked.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(b.selected.materialId).consumed_trip_id, 'trip_a')
+})
+
+// ───────────── 组 7：故障注入与回滚后的恢复 ─────────────
+
+/**
+ * 让含指定片段的语句在 run() 时抛错，其余方法原样透传。
+ * 用 Reflect.get 保留 DatabaseSync 的 getter（isTransaction），
+ * 否则 helper 里的 `if (!db.isTransaction)` 会拿到 undefined 直接抛。
+ */
+function dbFailingOn(db, fragment) {
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare') {
+        return (sql) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes(fragment)) return statement
+          return new Proxy(statement, {
+            get(inner, name) {
+              if (name === 'run') return () => { throw new Error('injected write failure') }
+              return Reflect.get(inner, name, inner)
+            },
+          })
+        }
+      }
+      return Reflect.get(target, key, target)
+    },
+  })
+}
+
+test('D5-A4 故障注入：第二段写失败时第一段已生效，必须靠回滚复原', (t) => {
+  const f = fixture(t)
+  const { selected, finds } = ready(f)
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT')
+
+  const broken = dbFailingOn(f.db, 'UPDATE trip_reply_material SET message_id')
+  f.db.exec('BEGIN IMMEDIATE')
+  assert.throws(() => consumeTripReplyMaterial(broken, 'trip_a', f.a.sessionId, message, finds, ended),
+    /injected write failure/)
+
+  // 故障点在第二段：此时第一段（改 reply_material）**已经写进去了**。
+  // 这条断言本身就是「为什么必须整事务回滚」的证据 —— 不失败就无法回滚。
+  assert.equal(f.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(selected.materialId).consumed_trip_id, 'trip_a', '第一段写确实生效过')
+  f.db.exec('ROLLBACK')
+
+  assert.equal(f.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(selected.materialId).consumed_trip_id, null, '回滚后材料恢复未消费')
+  assert.equal(f.binding().message_id, null, '回滚后绑定行恢复未消费')
+})
+
+test('D5-A4 故障恢复：去掉注入后同一趟重试可以正常消费', (t) => {
+  const f = fixture(t)
+  const { selected, finds } = ready(f)
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT')
+
+  // 先失败一次、回滚。
+  f.db.exec('BEGIN IMMEDIATE')
+  assert.throws(() => consumeTripReplyMaterial(
+    dbFailingOn(f.db, 'UPDATE trip_reply_material SET message_id'),
+    'trip_a', f.a.sessionId, message, finds, ended), /injected write failure/)
+  f.db.exec('ROLLBACK')
+
+  // 再走真实 db 重试 —— 拒绝/失败不该把这一趟变成永久不可用。
+  f.db.exec('BEGIN IMMEDIATE')
+  assert.doesNotThrow(() => consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended))
+  f.db.exec('COMMIT')
+
+  assert.equal(f.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(selected.materialId).consumed_trip_id, 'trip_a')
+  assert.equal(f.binding().message_id, message.id)
+  assert.equal(f.binding().consumed_at, ended)
+})
+
+test('D5-A4 拒绝后可恢复：Find 内容改回原样，同一趟仍能消费成功', (t) => {
+  const f = fixture(t)
+  const { selected, finds } = ready(f)
+  const original = f.db.prepare('SELECT title FROM find WHERE id=?').get(finds[0].id).title
+  f.db.prepare("UPDATE find SET title='被改过的标题' WHERE id=?").run(finds[0].id)
+
+  const message = finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT')
+
+  f.db.exec('BEGIN IMMEDIATE')
+  assert.throws(() => consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended),
+    { code: 'CONFLICT' })
+  f.db.exec('ROLLBACK')
+
+  // 内容改回去之后，同一趟、同一条 Message 仍然可以正常消费。
+  f.db.prepare('UPDATE find SET title=? WHERE id=?').run(original, finds[0].id)
+  f.db.exec('BEGIN IMMEDIATE')
+  assert.doesNotThrow(() => consumeTripReplyMaterial(f.db, 'trip_a', f.a.sessionId, message, finds, ended))
+  f.db.exec('COMMIT')
+  assert.equal(f.db.prepare('SELECT consumed_trip_id FROM reply_material WHERE id=?')
+    .get(selected.materialId).consumed_trip_id, 'trip_a')
+})
+
+test('D5-A4 探针自检：故意先写后抛时，事务内与 COMMIT 后都必须抓到', (t) => {
+  const f = fixture(t)
+  const { selected, finds } = ready(f)
+  finish(f, 'trip_a', finds)
+  f.db.exec('COMMIT')
+
+  // 模拟一个「改了材料才抛错」的坏 helper：如果探针抓不到它，上面三条就是假绿。
+  const probe = probeNoTrace(f, () => {
+    f.db.prepare('UPDATE reply_material SET consumed_trip_id=?,consumed_at=? WHERE id=?')
+      .run('trip_a', ended, selected.materialId)
+    throw new Error('half write then fail')
+  })
+
+  assert.notDeepEqual(probe.inside.materials, probe.before.materials, '事务内就该看见第一段写')
+  assert.notDeepEqual(probe.afterCommit.materials, probe.before.materials, 'COMMIT 之后半行仍在 —— 探针确实能抓到')
+  assert.equal(f.binding().message_id, null, '但绑定行没被写，说明半行只发生在一处')
 })

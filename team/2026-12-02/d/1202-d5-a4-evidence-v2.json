@@ -1,0 +1,155 @@
+{
+  "task": "D5 · A4 固定候选验收 · 补证（回应 A 的 1201 审查）",
+  "date": "2026-12-02",
+  "reviewInput": "236a1e3 (a-requests-cde-1123)",
+  "supersedes": "28b4d41 (第一轮，未被撤销，仅补证)",
+  "fixedCode": "a4117aebf702c13cb9b8153eb12ebf0dbd7a34f4",
+  "branchTip": "c655b83 (docs only on top of a4117ae)",
+  "baseline": "603574602cc91ffeb0ec7812d487253bba5285e1",
+  "branch": "d5-a4-evidence-1202",
+  "productCodeChanged": false,
+  "runtime": {
+    "node": "v22.22.2",
+    "sqlite": "node:sqlite",
+    "next": "16.4.6",
+    "note": "合同写 Node 24。本轮仍然是 Node 22，不主张 24 已验；A 的 Node24 复跑见 A 侧证据。"
+  },
+  "changedFiles": {
+    "tests/d5-a4-guards.test.mjs": {
+      "blob": "708b2b13b4ad8fa33012b6f41c9200c2a7c457c8",
+      "cases": 17,
+      "was": 9
+    },
+    "scripts/d5-a4/http-gate.mjs": {
+      "blob": "54abcd33437fcc31963c8c3ae56738a57368027d",
+      "note": "从「4 个探测 + 打印」重写为「8 项 expected + assert + 非零退出 + SQL 对照 + 自建 fixture」"
+    },
+    "eslint.config.mjs": {
+      "blob": "6a7d6c3a2948b19d4f6ff38120b836e7da4f8089",
+      "note": "只在既有 d7/d9 那条 files 作用域里加 scripts/d5-a4/**/*.mjs，未改其他规则"
+    }
+  },
+  "protectionLayers": {
+    "correction": "第一轮回执写「撤销、屏蔽、消费排他各有三层」不准确。屏蔽在库层没有任何约束，下面是逐条核对后的口径。",
+    "revocation": {
+      "application": "current() 判 reply_material.revoked_at !== null → CONFLICT",
+      "sqlPredicate": "UPDATE reply_material ... AND revoked_at IS NULL → changes=0 → CONFLICT",
+      "trigger": "reply_material_consume: NEW.revoked_at IS NOT NULL → ABORT('consumption requires same dog done trip')",
+      "layerCount": 3,
+      "evidence": ["case 7 (ROLLBACK)", "case 10 (事务内 + COMMIT 探针)", "case 13 (裸 SQL 被触发器挡)"]
+    },
+    "consumptionExclusivity": {
+      "application": "current() 判 consumed_trip_id 已属别的趟 → CONFLICT",
+      "sqlPredicate": "UPDATE reply_material ... AND consumed_trip_id IS NULL",
+      "trigger": "trip_reply_material_source 要求 m.consumed_trip_id IS NULL；reply_material_consume 保护首次消费不可改写",
+      "layerCount": 3
+    },
+    "partnerBlock": {
+      "application": "readReplyMaterialSourceForOwner 内两处串联：readPartnerBlock（relation.is_blocked + partner_block，精确对）→ denied（owner 级，另一只狗也跟）",
+      "sqlPredicate": "无",
+      "trigger": "无。partner_block_source 只校验「插入时必须有已送达的 incoming exchange」，与消费/撤销/材料无关",
+      "layerCount": 0,
+      "negativeValidation": "只拆 readPartnerBlock → 17/17 仍绿（denied 接住）；两处都拆 → case 8/11/13 红。说明拦截全部在应用层。",
+      "consequence": "不得对外称「屏蔽有 SQL 兜底」。屏蔽目前只有应用层复验；一旦有人绕过 lib 直接用 SQL，库不会拦。"
+    }
+  },
+  "moduleSuite": {
+    "command": "NODE_OPTIONS= node --test tests/d5-a4-guards.test.mjs",
+    "result": "17/17 pass",
+    "groups": {
+      "库层硬约束": 2,
+      "越权 scope 与无能力降级": 2,
+      "消费排他与幂等": 2,
+      "写锁内复验": 3,
+      "拒绝写痕迹探针": 3,
+      "口径实证（撤销有库层兜底、屏蔽没有）": 1,
+      "故障注入与恢复": 3,
+      "探针自检": 1
+    }
+  },
+  "rejectPathTrace": {
+    "whyAdded": "A 指出：拒绝后 ROLLBACK 再比较只能证明调用方整体回滚，不能证明 helper 没写半行。",
+    "method": "helper 抛错后不回滚：先在事务内读一次快照，再故意 COMMIT 一次，确认半行没有被固化。",
+    "selfCheck": "case 17 故意制造「先改材料再抛错」，探针必须抓到 —— 抓不到就说明前三条是假绿。",
+    "result": "case 10/11/12 在事务内与 COMMIT 后均与拒绝前逐字段相同；case 17 成功抓到人工半行"
+  },
+  "negativeValidation": {
+    "thisRound": [
+      {
+        "target": "material-contract.ts:87 if (readPartnerBlock(...)) return missing()",
+        "patch": "追加 && false",
+        "result": "17/17 仍绿 —— denied 分支接住了同一场景"
+      },
+      {
+        "target": "material-contract.ts:94 if (denied) return missing()",
+        "patch": "在上一条仍生效的情况下再追加 && false",
+        "result": "case 8 / 11 / 13 红，其余 14 绿"
+      },
+      {
+        "target": "还原",
+        "result": "blob f5fd9d072719aa9d2469948c90eef603c8259c2a，git status 仅 tests/ 与 eslint 配置有改动，lib/ 干净"
+      }
+    ],
+    "runnerSelfCheck": {
+      "patch": "把 case unauth-json 的 expected 从 404 改成 200",
+      "result": "8 项里只红这一项，exit=1",
+      "file": "team/2026-12-02/d/runner-tamper.json"
+    },
+    "carriedFromRound1": [
+      "拆 012 触发器 → case 1 红",
+      "拆 SQL consumed 谓词 → 仍绿（current 兜住）",
+      "再拆 current 的 consumed 判断 → case 5/6 红（触发器兜住）",
+      "去掉 consume 里的 assertTripReplyMaterial → 仍绿（revoked/blocked 另有拦截）",
+      "拆 current 的 revoked 判断 → 仍绿（UPDATE 谓词兜住）",
+      "两处一起拆 → case 7 红（触发器兜住）"
+    ],
+    "interpretation": "单拆一层仍绿，只说明观测点被别的守卫挡住，不说明各层单独完备。本轮拆屏蔽两处是为了定位拦截点并证明库层没有该约束，不为追求 mutation 全红而删除防御。"
+  },
+  "failureInjection": {
+    "method": "Proxy 包装 DatabaseSync，只让含 'UPDATE trip_reply_material SET message_id' 的语句 run() 抛错，其余透传（Reflect.get 保留 isTransaction getter）",
+    "case14": "第二段写失败时第一段（改 reply_material）确实已写入 → 回滚必需；ROLLBACK 后两处都恢复",
+    "case15": "去掉注入后同一趟、同一条 Message 重试成功",
+    "case16": "拒绝后可恢复：Find 标题改回原样，同一趟仍能消费成功（拒绝不是死锁）"
+  },
+  "httpRunner": {
+    "command": "MODE=a4 BASE=http://127.0.0.1:3213 DATABASE_PATH=<隔离库> node scripts/d5-a4/http-gate.mjs",
+    "fixture": "自建：两次 POST /api/auth/development 拿两个 owner，再往隔离库插两只狗 + 两条 running 行程（合成，非生产记录）",
+    "exitCode": "0 全部符合 / 1 有断言失败 / 2 准备失败",
+    "a4": {
+      "result": "8/8 pass，exit=0",
+      "file": "team/2026-12-02/d/http-a4.json",
+      "cases": [
+        { "id": "unauth-json", "status": 404, "code": "NOT_FOUND", "cacheControl": "no-store" },
+        { "id": "unauth-material", "status": 404, "code": "NOT_FOUND", "cacheControl": "no-store" },
+        { "id": "unauth-get", "status": 405, "code": null, "cacheControl": null, "bodyBytes": 0, "note": "框架方法拒绝：允许空体、允许无 no-store，只钉 405，不当作接口合格" },
+        { "id": "unauth-plain", "status": 409, "code": "CONFLICT" },
+        { "id": "owner-material", "status": 409, "code": "CONFLICT" },
+        { "id": "foreign-owner", "status": 404, "code": "NOT_FOUND" },
+        { "id": "owner-cross-site", "status": 409, "code": "CONFLICT" },
+        { "id": "owner-plain", "status": 409, "code": "CONFLICT" }
+      ],
+      "sqlAssertion": "每一项前后都对 trip_reply_material 行数、reply_material 已消费行数、两条 trip 的 status/ended_at 做 deepEqual，全部未变"
+    },
+    "default8": {
+      "result": "1/1 pass，exit=0",
+      "file": "team/2026-12-02/d/http-default8.json",
+      "detail": "POST /api/trips/anything/advance → 404 NOT_FOUND；库 user_version=8，无 trip_reply_material 表"
+    },
+    "ownerMappingBug": "首版把 owner 与狗对应写反（先登录的 owner 拿了 tripA），foreign-owner 返回 200。已修正为 owners[0]=本人。这次 200 也说明「本人 + 空对象」会真推进，所以不能把这条放进拒绝用例。"
+  },
+  "fullSuite": {
+    "command": "NODE_OPTIONS= node --test tests/*.test.mjs",
+    "result": "639 tests, 637 pass, 2 fail（连续三次：637/638/637）",
+    "fail": "tests/db.test.mjs #299/#300 并行初始化，errcode 8 'attempt to write a readonly database'（Windows 本机，单跑同样红）",
+    "note": "A 在 Node24 复跑为 631/631。两条失败的成因在 Windows 文件锁与并发建库，与本轮改动无关；未修改 db 初始化去刷绿。"
+  },
+  "typecheck": { "command": "./node_modules/.bin/tsc --noEmit", "result": "0 error" },
+  "lint": { "command": "./node_modules/.bin/eslint tests/d5-a4-guards.test.mjs scripts/d5-a4/*.mjs eslint.config.mjs --max-warnings=0", "result": "0 error 0 warning" },
+  "notVerified": [
+    "真实 HTTP 成功链（搜索→采用→消费）：runner 只验入口拒绝，不造 reply/material、不触发搜索",
+    "真实知乎外网 / 真实 provider 质量",
+    "真双连接 BUSY 竞争：A 已在 1201 补 3/3，D 本轮未独立复现",
+    "真机、正式 OAuth、A6 用户页面链路、进程重启后的 12 库冷回放",
+    "屏蔽在库层无兜底这一点，只在 isolate 库的裸 SQL 上验过，未评估生产运维路径"
+  ]
+}
