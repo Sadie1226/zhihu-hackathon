@@ -6,6 +6,7 @@ import { tripCaption } from '@/lib/adoption/view'
 import { SessionGate, useAppShell } from './shell'
 import { TestBadge } from './visuals'
 import { useCurrentTrip } from './use-trip'
+import { TripActions } from './trip-actions'
 import { orderFinds } from './content-reader'
 import type { TripContent } from './ports'
 import { actorPlacement } from '@/lib/appearance/trip-geometry'
@@ -100,6 +101,8 @@ function TripPageBody() {
     <h1>{loading ? '读一读路上的消息' : error ? trip ? '上次读到的旅途记录' : '暂时读不到它的近况' : tripCaption(trip)}</h1>
     {error && <p role="alert">{error} <button onClick={retry}>重新读取</button></p>}
     {error && trip && <p>以下是本次页面先前读到的记录，当前状态尚未确认。</p>}
+    {session?.dog && <TripActions key={`${session.dog.id}:${session.draftScope ?? ''}`}
+      dogId={session.dog.id} trip={trip} disabled={loading || !!error} onChanged={retry} />}
     <div className={`${s.stage} ${s.tripStage}`} style={{ aspectRatio: `${canvas.width}/${canvas.height}` }}>
       {scene && <img key={`${scene}:${sceneRetry}`} className={s.tripBackdrop} src={scene} style={{ objectPosition: visual?.objectPosition }}
         onLoad={() => setSceneError(null)} onError={() => setSceneError(scene)} alt={returned ? '归来场景' : '旅途场景'} />}

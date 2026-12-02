@@ -1,0 +1,63 @@
+import type { Trip } from '../../contracts/types.ts'
+
+type Result = { trip: Trip; phase: string }
+type Ports = {
+  list: (signal: AbortSignal) => Promise<Trip[]>
+  create: (signal: AbortSignal, requestId: string) => Promise<Trip>
+  advance: (tripId: string, signal: AbortSignal) => Promise<Result>
+}
+
+function current(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException('The operation was aborted', 'AbortError')
+}
+
+/** One user action at a time. Retain a known trip across failures, including lost replies. */
+export function createTripActionFlow(ports: Ports) {
+  let busy = false
+  let retryTripId: string | null = null
+  let createRequestId: string | null = null
+  return {
+    async run(signal: AbortSignal): Promise<Result | null> {
+      if (busy) return null
+      busy = true
+      try {
+        current(signal)
+        const trips = await ports.list(signal)
+        current(signal)
+        const active = trips.filter(trip => trip.status === 'pending' || trip.status === 'running')
+        if (active.length > 1) throw new Error('出行记录需要重新核对，请重新读取。')
+        // A prior advance may have succeeded even if its response was lost. Replay that
+        // exact trip instead of accidentally starting a second journey on retry.
+        let tripId = retryTripId ?? (createRequestId ? undefined : active[0]?.id)
+        if (!tripId) {
+          // Keep this key before awaiting: even a lost response after completion
+          // must replay the original create, rather than opening another journey.
+          createRequestId ??= globalThis.crypto.randomUUID()
+          let trip: Trip
+          try { trip = await ports.create(signal, createRequestId) }
+          catch (error) {
+            // An explicit create rejection committed no journey for this intent.
+            // Let the next authoritative read recover a competing tab's active
+            // trip. A missing/network response still keeps the original key.
+            if (typeof error === 'object' && error && 'status' in error && error.status === 409) createRequestId = null
+            throw error
+          }
+          current(signal)
+          retryTripId = trip.id
+          tripId = trip.id
+        } else retryTripId = tripId
+        current(signal)
+        const result = await ports.advance(tripId, signal)
+        current(signal)
+        if (result.trip.id !== tripId) throw new Error('出行记录需要重新核对，请重新读取。')
+        // Only an actual terminal result clears the retry target. Partial discovery
+        // remains the same journey; it must never create a new one on the next click.
+        if (['done', 'failed', 'timeout'].includes(result.trip.status)) {
+          retryTripId = null
+          createRequestId = null
+        }
+        return result
+      } finally { busy = false }
+    },
+  }
+}

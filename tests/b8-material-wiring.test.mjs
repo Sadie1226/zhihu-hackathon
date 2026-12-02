@@ -462,7 +462,8 @@ test('B8-3 R4 wrong-owner and revoked helper calls never mutate another owner le
   assert.deepEqual(db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(replyId), before)
 })
 
-// ---- A 取证要求：真实两连接等锁，锁内复核来源变更（不把 BEGIN 前改源冒称等锁） ----
+// ---- A 取证要求：真实两连接持锁窗口，锁内复核来源变更；SUBMITTING 在 BEGIN 前，
+//      故不冒称"已观测 busy 等待"，改由独立连接 busy_timeout=0 显式探测锁被持有 ----
 function spawnProbe(code, arg) {
   const child = spawn(process.execPath, ['--input-type=module', '-e', code, JSON.stringify(arg)], {
     windowsHide: true, cwd: process.cwd(),
@@ -497,6 +498,7 @@ db.close()
 `
 
 const WAITER_CODE = `
+import { DatabaseSync } from 'node:sqlite'
 import { openDatabase } from './lib/db/bootstrap.ts'
 import { b8Migrations } from './lib/db/migrations-b8.ts'
 import { resolveAuthContext } from './lib/auth/session.ts'
@@ -507,7 +509,24 @@ const request = new Request('http://local.test/api/replies', { headers: { cookie
 const initialAuth = resolveAuthContext(request, db)
 process.stdout.write('AUTHED\\n')
 await new Promise(resolve => process.stdin.once('data', resolve))
-process.stdout.write('SUBMITTING\\n')  // 初验完成、即将 BEGIN IMMEDIATE；此时持锁方仍持锁
+// SUBMITTING 仅表示初验完成、调用 submit 之前（真正 BEGIN IMMEDIATE 由 submit 内部发起），
+// 不把它当作已观测 busy 等待。另起独立连接用 busy_timeout=0 明确探测写锁是否仍被他人持有。
+process.stdout.write('SUBMITTING\\n')
+let lockHeld = false
+try {
+  const probe = new DatabaseSync(path)
+  probe.exec('PRAGMA busy_timeout=0')
+  try {
+    probe.exec('BEGIN IMMEDIATE')
+    probe.exec('ROLLBACK')
+  } catch (e) {
+    lockHeld = /BUSY|locked/i.test(String(e))
+  }
+  probe.close()
+} catch (e) {
+  lockHeld = /BUSY|locked/i.test(String(e))
+}
+process.stdout.write('LOCK_PROBE ' + JSON.stringify({ lockHeld }) + '\\n')
 const result = submitReplyInTransaction(db, {
   request, initialAuth, source, text: '我想看秋天的树', photoUrl: null,
 })
@@ -524,10 +543,16 @@ async function runLockRace(t, { mutateSql, source, expectedCode }) {
     await waitMarker(waiter, 'AUTHED')
     holder = spawnProbe(HOLDER_CODE, [path, mutateSql])
     await waitMarker(holder, 'LOCKED')
-    // SUBMITTING 是等待方初验后、取锁前的可观测点；持锁方在此之后才收到提交信号，
-    // 因此取锁尝试落在真实持锁窗口内（不是 Proxy 在 BEGIN 前直接改源）。
+    // SUBMITTING 只是初验完成、调用 submit 之前的点，不能当作已观测 busy 等待。
+    // 等待方另起独立连接以 busy_timeout=0 显式探测：此刻写锁确实被持锁方持有（真实 BUSY），
+    // 断言该取证后再让持锁方 COMMIT，随后等待方的 submit 在真实持锁窗口内完成源复核。
     waiter.child.stdin.write('go\n')
     await waitMarker(waiter, 'SUBMITTING')
+    await waitMarker(waiter, 'LOCK_PROBE ')
+    const probeLine = waiter.out().split('\n').find(s => s.startsWith('LOCK_PROBE '))
+    assert.ok(probeLine, `waiter produced no LOCK_PROBE: ${waiter.out()} ${waiter.err()}`)
+    const lockProbe = JSON.parse(probeLine.slice('LOCK_PROBE '.length))
+    assert.equal(lockProbe.lockHeld, true, 'independent connection must observe a real held write lock')
     holder.child.stdin.write('go\n')
     await waitMarker(holder, 'COMMITTED')
     await waitMarker(waiter, 'RESULT ')
@@ -546,8 +571,9 @@ async function runLockRace(t, { mutateSql, source, expectedCode }) {
   }
 }
 
-test('B8-3 real two-connection lock wait: invitation owner changed while writer holds lock', async t => {
-  // 持锁方把邀请改到别人名下；等待方在 BEGIN IMMEDIATE 之后才拿到锁，锁内 guard 必须拒写。
+test('B8-3 real two-connection held-lock window: invitation owner changed while writer holds lock', async t => {
+  // 持锁方持有写锁（独立连接显式探到 BUSY），期间把邀请改到别人名下；等待方随后进入
+  // submit 内部 BEGIN IMMEDIATE，锁内 guard 必须拒写。不宣称已观测等待方自身 busy 等待时长。
   await runLockRace(t, {
     mutateSql: "UPDATE invitation SET dog_id='dog_peer' WHERE id='inv-1'",
     source: { kind: 'invitation', id: 'inv-1' },
@@ -555,7 +581,7 @@ test('B8-3 real two-connection lock wait: invitation owner changed while writer 
   })
 })
 
-test('B8-3 real two-connection lock wait: exchange arrival changed while writer holds lock', async t => {
+test('B8-3 real two-connection held-lock window: exchange arrival changed while writer holds lock', async t => {
   await runLockRace(t, {
     mutateSql: "UPDATE exchange SET delivered_at=NULL WHERE id='ex-1'",
     source: { kind: 'exchange', id: 'ex-1' },
@@ -581,4 +607,46 @@ test('B8-3 R4 unauthorized helper does not create ledger when none exists', t =>
   const recovered = submit(db, owner, sourceOf('invitation'), '任意正文')
   assert.equal(recovered.material.ledger, 'recorded')
   assert.equal(db.prepare('SELECT * FROM reply_material_processing').get().state, 'materialized')
+})
+
+// A 12-01 证据收口项1：现有授权失败测试先 ROLLBACK 再比台账，会掩盖事务内误写。
+// 上面两条现断言原样保留；本测试新增四组合（有账/无账 × 错owner/撤销），
+// 在 helper 调用后【事务内】与【COMMIT 后】分别比较，两处都不许改动他人台账。
+test('B8-3 R4 evidence: unauthorized helper leaves ledger unchanged in-transaction and after COMMIT (seeded/unseeded x wrong-owner/revoked)', t => {
+  for (const seeded of [true, false]) {
+    for (const mode of ['wrong-owner', 'revoked']) {
+      const { db, owner, peer } = fixture(t)
+      let first
+      if (seeded) {
+        first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+        assert.equal(first.material.kind, 'created')
+      } else {
+        // 无账场景：注入 ledger INSERT 失败，令材料成功但台账 0 行（不删材料，避开 A11 preserve-history 约束）。
+        db.exec(`CREATE TRIGGER fail_processing_insert BEFORE INSERT ON reply_material_processing
+          BEGIN SELECT RAISE(ABORT, 'injected ledger failure'); END`)
+        first = submit(db, owner, sourceOf('invitation'), '我想看秋天的树')
+        db.exec('DROP TRIGGER fail_processing_insert')
+        assert.equal(first.material.kind, 'created')
+        assert.equal(first.material.ledger, 'unrecorded')
+      }
+      const replyId = first.reply.reply.id
+      const snapshot = () => db.prepare('SELECT * FROM reply_material_processing WHERE reply_id=?').get(replyId) ?? null
+      const before = snapshot()
+      assert.equal(before !== null, seeded, `seeded=${seeded}: prepared ledger mismatch`)
+      if (mode === 'revoked') revokeSession(request(owner), db)
+      const actor = mode === 'wrong-owner' ? peer : owner
+
+      db.exec('BEGIN IMMEDIATE')
+      const result = materializeReplyInTransaction(db, { request: request(actor), replyId })
+      // 事务内立即比较：若 helper 在事务内误写，ROLLBACK 之前的这里就能抓到。
+      assert.deepEqual(snapshot(), before, `${mode}/seeded=${seeded}: ledger changed inside transaction`)
+      assert.equal(result.kind, 'failed')
+      assert.equal(result.reason, 'source-unavailable')
+      assert.equal(result.ledger, 'unrecorded')
+      assert.equal('material' in result, false)
+      // COMMIT 后比较：确认持久化后同样没有他人台账写入。
+      db.exec('COMMIT')
+      assert.deepEqual(snapshot(), before, `${mode}/seeded=${seeded}: ledger changed after COMMIT`)
+    }
+  }
 })

@@ -31,14 +31,21 @@ export async function handleTripRequest(request: Request, action: Action, id: st
       const value: unknown = await request.json().catch(() => invalid('JSON 内容格式不正确'))
       if (!value || typeof value !== 'object' || Array.isArray(value)) invalid('请求需要 JSON 对象')
       body = value as Record<string, unknown>
-      const allowed = action === 'create' ? ['trigger'] : action === 'finish' ? ['status'] : []
+      const a6 = !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trip_reply_material'").get()
+      const allowed = action === 'create' ? a6 ? ['trigger', 'requestId'] : ['trigger'] : action === 'finish' ? ['status'] : []
       if (Object.keys(body).some(key => !allowed.includes(key))) invalid('请求包含未定义字段')
       if (!resolveAuthContext(request, db)) throw new TripError('NOT_FOUND', '这条记录不在这里')
     }
     if (action === 'create' || action === 'list') assertOwnedDog(db, id, auth)
     else assertOwnedTrip(db, id, auth)
     const session = auth.ownerId
-    const service = createTripService(db)
+    const service = createTripService(db, { authorizeOwner(dogId, ownerId) {
+      const current = resolveAuthContext(request, db)
+      if (!current || current.tokenHash !== auth.tokenHash || current.ownerId !== ownerId) {
+        throw new TripError('NOT_FOUND', '这条记录不在这里')
+      }
+      assertOwnedDog(db, dogId, current)
+    } })
     let result: unknown
     switch (action) {
       case 'get': result = { trip: service.get(id, session) }; break
@@ -53,7 +60,14 @@ export async function handleTripRequest(request: Request, action: Action, id: st
       }
       case 'create':
         if (typeof body.trigger !== 'string' || !['auto', 'wish', 'friend'].includes(body.trigger)) invalid('trigger 不符合契约')
-        result = { trip: service.create(id, session, body.trigger as TripTrigger) }; break
+        if ('requestId' in body) {
+          if (body.trigger !== 'auto' || typeof body.requestId !== 'string' ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+            invalid('出行请求标识不符合约定')
+          }
+          result = { trip: service.schedule(id, session, `ui:${body.requestId}`) }
+        } else result = { trip: service.create(id, session, body.trigger as TripTrigger) }
+        break
       case 'start': result = service.start(id, session); break
       case 'finish': {
         const status = body.status
