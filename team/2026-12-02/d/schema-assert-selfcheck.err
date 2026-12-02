@@ -1,0 +1,3 @@
+(node:29620) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+准备失败：默认 8 模式下 user_version=12，预期 8

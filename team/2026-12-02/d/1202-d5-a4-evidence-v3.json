@@ -1,0 +1,86 @@
+{
+  "round": "D5 · 生产整条事务独立故障验收（回应 A b3d7476）",
+  "date": "2026-12-02",
+  "node": "v22.22.2",
+  "baseCommit": "ff2be1edfd5262f151f361f3415fff5fab60eb26",
+  "fixedProduct": "a4117aebf702c13cb9b8153eb12ebf0dbd7a34f4",
+  "productDiff": "none — lib/app 产品文件零改动；负验证期间临时改 service.ts 后已还原，blob 89cff46f3b68f0288fc8979e42db4e1f142907b1 与基线一致",
+  "newFiles": {
+    "tests/d5-a4-transaction.test.mjs": "ca1c8965813b63950ee895637bc6aa4cc32f044b",
+    "scripts/d5-a4/http-gate.mjs": "1c2af790c811674c07ba12e0b5242277496d503f"
+  },
+  "entryPoint": {
+    "production": "createTripReturn(db, createB5ReturnPorts(db)).owner({ request, tripId, dogId })",
+    "whyNotHelper": "事务边界来自生产 lifecycle.withFinishTransaction → service.ts transaction()：BEGIN IMMEDIATE → 写入 → COMMIT，catch 内 ROLLBACK。测试不再自己 BEGIN/ROLLBACK。",
+    "whatIsSynthetic": [
+      "generate 用仓库内受控本地 compose（composeReturnMessage），无网络、无真实 LLM",
+      "receipt / Find / reply_material 为受控合成并按契约形状写入，不是真实搜索产物",
+      "未经 Next HTTP、未经浏览器、不是真机、不是真实知乎"
+    ]
+  },
+  "fourParts": ["trip.status + trip.ended_at", "message rows", "reply_material.consumed_*", "trip_reply_material.message_id + consumed_at"],
+  "cases": {
+    "total": 9,
+    "passed": 9,
+    "list": [
+      { "id": 1, "name": "反向对照：生产链无故障时四部分同时落地", "fault": "none", "expect": "confirmed + 四部分落地" },
+      { "id": 2, "name": "第二段 UPDATE 失败", "fault": "UPDATE trip_reply_material SET message_id 抛错", "expect": "四部分回到失败前 + 无悬挂事务" },
+      { "id": 3, "name": "第一段 UPDATE 失败", "fault": "UPDATE reply_material SET consumed_trip_id 抛错", "expect": "四部分回到失败前" },
+      { "id": 4, "name": "Message 写入失败", "fault": "INSERT INTO message 抛错", "expect": "已写入的 trip done 一并退回 running" },
+      { "id": 5, "name": "COMMIT 失败", "fault": "exec('COMMIT') 抛错", "expect": "四部分整体退回 + commitReached 证明真走到 COMMIT" },
+      { "id": 6, "name": "COMMIT 失败后另连接读不到未提交写入", "fault": "exec('COMMIT') 抛错", "expect": "独立连接读到 running / 0 message / 未消费" },
+      { "id": 7, "name": "故障移除后同趟重试成功且只消费一次", "fault": "先失败一次再真实重试", "expect": "首次成功 + 第三次 replayed 且不写行" },
+      { "id": 8, "name": "COMMIT 失败后重试不产生第二条 Message", "fault": "先 COMMIT 失败再重试", "expect": "message 恰好 1 条" },
+      { "id": 9, "name": "故障回滚后另一连接能取写锁", "fault": "第二段 UPDATE 失败后开新连接", "expect": "BEGIN IMMEDIATE 成功（锁未被带走）" }
+    ]
+  },
+  "negativeValidation": [
+    {
+      "target": "service.ts transaction() 的 ROLLBACK",
+      "patch": "catch 内去掉 if (db.isTransaction) db.exec('ROLLBACK')",
+      "result": "7 红 / 2 绿 —— 组 2/3/4/5/7/8/9 全红，反向对照与「未提交写入读不到」仍绿（后者本就不依赖 ROLLBACK）",
+      "restoredBlob": "89cff46f3b68f0288fc8979e42db4e1f142907b1"
+    },
+    {
+      "target": "withFinishTransaction 整体事务",
+      "patch": "去掉 transaction(db, () => …) 包裹，直接执行 action",
+      "result": "7 红 / 2 绿 —— 连反向对照也红，因为 consumeTripReplyMaterial 明确要求 caller transaction",
+      "restoredBlob": "89cff46f3b68f0288fc8979e42db4e1f142907b1"
+    }
+  ],
+  "httpRunner": {
+    "changes": [
+      "身份夹具改为 cookie token 的 sha256 查 owner_session，不再按 owner.created_at 倒序推断",
+      "默认 8 分支自断言 PRAGMA user_version=8 且 trip_reply_material / reply_material 均不存在",
+      "report 增加 schema 字段（userVersion / hasBindingTable / hasMaterialTable）",
+      "db.close() 移到取样之后（关闭后再 prepare 会抛）"
+    ],
+    "a4": { "exit": 0, "summary": { "total": 8, "passed": 8, "failed": 0 }, "schema": { "userVersion": 12, "hasBindingTable": true, "hasMaterialTable": true } },
+    "default8": { "exit": 0, "summary": { "total": 1, "passed": 1, "failed": 0 }, "schema": { "userVersion": 8, "hasBindingTable": false, "hasMaterialTable": false } },
+    "selfCheck": {
+      "method": "把 default8 指向 A4 库（real schema=12）重跑",
+      "exit": 2,
+      "message": "准备失败：默认 8 模式下 user_version=12，预期 8"
+    }
+  },
+  "suite": {
+    "command": "NODE_OPTIONS= node --test tests/*.test.mjs",
+    "runs": [
+      { "tests": 648, "pass": 645, "fail": 3, "note": "3 红均为并行 teardown/初始化竞态：b8-material-wiring B8-3 EBUSY unlink，db.test.mjs #308/#309 readonly database" },
+      { "tests": 648, "pass": 648, "fail": 0, "note": "全绿" },
+      { "tests": 648, "pass": 648, "fail": 0, "note": "全绿" }
+    ],
+    "flakeIsolation": "tests/b8-material-wiring.test.mjs 单跑 23/23；失败位置是 teardown hook 的 EBUSY unlink，不是断言",
+    "typecheck": "tsc --noEmit 0 errors",
+    "lint": "eslint tests/d5-a4-transaction.test.mjs tests/d5-a4-guards.test.mjs scripts/d5-a4/http-gate.mjs --max-warnings=0 → 0"
+  },
+  "kept": "tests/d5-a4-guards.test.mjs 17 条原样保留，未改动",
+  "notVerified": [
+    "真实知乎外网与真实模型生成（generate 为本地受控 compose）",
+    "Next HTTP 成功采用链（本轮 HTTP 仍只验入口拒绝）",
+    "A6 正式页面 / 浏览器 / 真机 / 正式 OAuth",
+    "真双连接竞争（引用 A 历史 3 项，非本轮独立复现）",
+    "12 库冷回放",
+    "SQLite 在真实磁盘/IO 错误下的内部事务状态（本轮为 Proxy 受控注入）"
+  ]
+}

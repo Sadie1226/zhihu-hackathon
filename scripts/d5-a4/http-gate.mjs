@@ -18,6 +18,7 @@
  */
 
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 // 显式导入，不依赖 eslint 全局声明（d11 的同一处理）。
 import { setTimeout, clearTimeout } from 'node:timers'
@@ -62,14 +63,22 @@ async function post(path, { cookie, json, contentType = 'application/json', extr
   }
 }
 
-/** 拿一个可用的开发会话 cookie；每个 owner 一个，用来区分「本人 / 第三人」。 */
+/**
+ * 拿一个可用的开发会话；每个 owner 一个，用来区分「本人 / 第三人」。
+ * A 在 1202 审查里点名：身份不能按 owner.created_at 倒序推断（并发/同毫秒都不稳）。
+ * 这里用 cookie 的 token hash 直接查 owner_session，由会话本身决定 owner。
+ */
 async function login(label) {
   const response = await post('/api/auth/development', { json: {}, contentType: 'application/json' })
   if (response.status >= 400) fail(`${label} 开发登录返回 ${response.status}`)
   const cookies = response.headers.getSetCookie?.() ?? []
   const session = cookies.map(value => value.split(';')[0]).find(value => value.startsWith('zhihu_session='))
   if (!session) fail(`${label} 开发登录没有下发 zhihu_session`)
-  return session
+  const token = session.slice('zhihu_session='.length)
+  const tokenHash = createHash('sha256').update(token).digest('hex')
+  const row = db.prepare('SELECT owner_id FROM owner_session WHERE token_hash=? AND revoked_at IS NULL').get(tokenHash)
+  if (!row) fail(`${label} 的会话在 owner_session 里找不到对应 owner`)
+  return { cookie: session, ownerId: String(row.owner_id) }
 }
 
 /** 隔离准备：两只狗 + 两条 running 行程。都是合成数据，不是生产记录。 */
@@ -154,6 +163,14 @@ try {
 let records
 try {
   if (MODE === 'default8') {
+    // A 在 1202 审查里点名：runner 要自己断 schema 版本与两表缺失，不能靠另一处人读库。
+    const version = Number(db.prepare('PRAGMA user_version').get().user_version)
+    if (version !== 8) fail(`默认 8 模式下 user_version=${version}，预期 8`)
+    for (const table of ['trip_reply_material', 'reply_material']) {
+      if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table)) {
+        fail(`默认 8 模式下不应存在表 ${table}`)
+      }
+    }
     // 没有 12 能力时这条 route 根本不该被暴露。
     records = [await probe({
       id: 'route-hidden',
@@ -165,11 +182,9 @@ try {
   } else {
     const sessionB = await login('第三人')
     const sessionA = await login('本人')
-    const owners = db.prepare('SELECT id FROM owner ORDER BY created_at DESC LIMIT 2').all().map(row => row.id)
-    if (owners.length < 2 || owners[0] === owners[1]) fail('两次开发登录没有产生两个不同 owner')
-    // owners 按 created_at 倒序：owners[0] 是后登录的 sessionA（本人），owners[1] 是 sessionB（第三人）。
-    // 必须让本人拥有 tripA，否则「第三人访问别人的行程」测的其实是本人访问自己的行程。
-    prepareFixture(db, owners[0], owners[1])
+    if (sessionA.ownerId === sessionB.ownerId) fail('两次开发登录落到了同一个 owner')
+    // 本人拥有 tripA；否则「第三人访问别人的行程」测的其实是本人访问自己的行程。
+    prepareFixture(db, sessionA.ownerId, sessionB.ownerId)
     const advance = (trip) => `/api/trips/${trip}/advance`
     const jsonHeaders = { 'content-type': 'application/json' }
     records = [
@@ -206,42 +221,52 @@ try {
         id: 'owner-material',
         label: '本人 + 客户端想选材料',
         path: advance(tripA),
-        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionA }, body: JSON.stringify({ materialId: 'mat_a' }) },
+        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionA.cookie }, body: JSON.stringify({ materialId: 'mat_a' }) },
         expect: { status: 409, code: 'CONFLICT' },
       }),
       await probe({
         id: 'foreign-owner',
         label: '第三人 + 别人的行程',
         path: advance(tripA),
-        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionB }, body: '{}' },
+        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionB.cookie }, body: '{}' },
         expect: { status: 404, code: 'NOT_FOUND' },
       }),
       await probe({
         id: 'owner-cross-site',
         label: '本人 + 跨站标记',
         path: advance(tripA),
-        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionA, 'sec-fetch-site': 'cross-site' }, body: '{}' },
+        init: { method: 'POST', headers: { ...jsonHeaders, cookie: sessionA.cookie, 'sec-fetch-site': 'cross-site' }, body: '{}' },
         expect: { status: 409, code: 'CONFLICT' },
       }),
       await probe({
         id: 'owner-plain',
         label: '本人 + text/plain',
         path: advance(tripA),
-        init: { method: 'POST', headers: { 'content-type': 'text/plain', cookie: sessionA }, body: '{}' },
+        init: { method: 'POST', headers: { 'content-type': 'text/plain', cookie: sessionA.cookie }, body: '{}' },
         expect: { status: 409, code: 'CONFLICT' },
       }),
     ]
   }
 } catch (error) {
   fail(error.message)
-} finally {
-  db?.close()
 }
 
 const passed = records.filter(record => record.pass).length
+// 必须在关闭连接前取样：db.close() 之后再 prepare 会直接抛。
+const schemaFacts = (() => {
+  const table = (name) => !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name)
+  return {
+    userVersion: Number(db.prepare('PRAGMA user_version').get().user_version),
+    hasBindingTable: table('trip_reply_material'),
+    hasMaterialTable: table('reply_material'),
+  }
+})()
+db.close()
+
 const report = {
   mode: MODE,
   base: BASE,
+  schema: schemaFacts,
   fixture: {
     source: 'isolated synthetic (development login + inserted dogs/trips)',
     dogs: [dogA, dogB],

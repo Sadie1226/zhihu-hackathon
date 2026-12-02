@@ -1,0 +1,38 @@
+{
+  "mode": "default8",
+  "base": "http://127.0.0.1:3214",
+  "schema": {
+    "userVersion": 8,
+    "hasBindingTable": false,
+    "hasMaterialTable": false
+  },
+  "fixture": {
+    "source": "isolated synthetic (development login + inserted dogs/trips)",
+    "dogs": [
+      "dog_d5_mx686qat_a",
+      "dog_d5_mx686qat_b"
+    ],
+    "trips": [
+      "trip_d5_mx686qat_a",
+      "trip_d5_mx686qat_b"
+    ]
+  },
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0
+  },
+  "records": [
+    {
+      "id": "route-hidden",
+      "label": "POST 任意行程（默认 8）",
+      "status": 404,
+      "code": "NOT_FOUND",
+      "detail": "这条记录不在这里",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 58,
+      "pass": true
+    }
+  ]
+}

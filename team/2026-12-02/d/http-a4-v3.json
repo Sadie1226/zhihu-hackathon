@@ -1,0 +1,115 @@
+{
+  "mode": "a4",
+  "base": "http://127.0.0.1:3213",
+  "schema": {
+    "userVersion": 12,
+    "hasBindingTable": true,
+    "hasMaterialTable": true
+  },
+  "fixture": {
+    "source": "isolated synthetic (development login + inserted dogs/trips)",
+    "dogs": [
+      "dog_d5_mx685zfq_a",
+      "dog_d5_mx685zfq_b"
+    ],
+    "trips": [
+      "trip_d5_mx685zfq_a",
+      "trip_d5_mx685zfq_b"
+    ]
+  },
+  "summary": {
+    "total": 8,
+    "passed": 8,
+    "failed": 0
+  },
+  "records": [
+    {
+      "id": "unauth-json",
+      "label": "未登录 + 空对象",
+      "status": 404,
+      "code": "NOT_FOUND",
+      "detail": "这条记录不在这里",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 58,
+      "pass": true
+    },
+    {
+      "id": "unauth-material",
+      "label": "未登录 + 客户端想选材料",
+      "status": 404,
+      "code": "NOT_FOUND",
+      "detail": "这条记录不在这里",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 58,
+      "pass": true
+    },
+    {
+      "id": "unauth-get",
+      "label": "未登录 + GET",
+      "status": 405,
+      "code": null,
+      "detail": null,
+      "contentType": null,
+      "cacheControl": null,
+      "bodyBytes": 0,
+      "pass": true
+    },
+    {
+      "id": "unauth-plain",
+      "label": "未登录 + text/plain",
+      "status": 409,
+      "code": "CONFLICT",
+      "detail": "这次出行暂时没完成，可以重新读取。",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 66,
+      "pass": true
+    },
+    {
+      "id": "owner-material",
+      "label": "本人 + 客户端想选材料",
+      "status": 409,
+      "code": "CONFLICT",
+      "detail": "这次出行暂时没完成，可以重新读取。",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 66,
+      "pass": true
+    },
+    {
+      "id": "foreign-owner",
+      "label": "第三人 + 别人的行程",
+      "status": 404,
+      "code": "NOT_FOUND",
+      "detail": "这条记录不在这里",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 58,
+      "pass": true
+    },
+    {
+      "id": "owner-cross-site",
+      "label": "本人 + 跨站标记",
+      "status": 409,
+      "code": "CONFLICT",
+      "detail": "这次出行暂时没完成，可以重新读取。",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 66,
+      "pass": true
+    },
+    {
+      "id": "owner-plain",
+      "label": "本人 + text/plain",
+      "status": 409,
+      "code": "CONFLICT",
+      "detail": "这次出行暂时没完成，可以重新读取。",
+      "contentType": "application/json",
+      "cacheControl": "no-store",
+      "bodyBytes": 66,
+      "pass": true
+    }
+  ]
+}
