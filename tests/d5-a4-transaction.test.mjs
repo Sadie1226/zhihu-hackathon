@@ -5,11 +5,17 @@
  * - guards 测的是**消费 helper 自己**在拒绝时有没有留痕，事务由测试手工 BEGIN/ROLLBACK；
  * - 本文件从**生产 return 入口** `createTripReturn(db, ports).owner(...)` 进入，
  *   事务边界是生产代码自己的 `lifecycle.withFinishTransaction` →
- *   `service.ts` 的 `transaction()`：BEGIN IMMEDIATE → 写入 → COMMIT，catch 里 ROLLBACK。
+ *   `service.ts` 的 `transaction()`：BEGIN IMMEDIATE → action → COMMIT，catch 里 ROLLBACK。
  *
  * 因此这里能回答 A 点名的那个问题：**当整条写事务失败时，生产调用者自己有没有把
  * trip 状态/结束时间、自动 Message、材料消费、绑定回执四部分一起退回去** ——
  * 这不是「helper 越权接管事务」，而是生产事务协调器自己的职责。
+ *
+ * 注意 `return.ts` 的 `run()` 一共开**两段**事务，都是 `service.ts` 的
+ * `transaction()`（BEGIN IMMEDIATE → action → COMMIT，catch 里 ROLLBACK）：
+ *   ① 只读准备：inspect/授权/取发现回执，提交时库里还没有任何写入；
+ *   ② 写入提交：transition('done') → Message → 两段消费 UPDATE → COMMIT。
+ * 所以「COMMIT 失败」必须钉在 ② —— 只按 SQL 文本匹配会命中 ①，那样验的是准备阶段。
  *
  * 边界（必须如实标注）：
  * - 模块级调用生产 handler 的 return 端口，不经 Next HTTP、不经浏览器、不是真机。
@@ -139,7 +145,6 @@ function failingOn(db, predicate, label) {
 const SECOND_UPDATE = sql => sql.includes('UPDATE trip_reply_material SET message_id')
 const FIRST_UPDATE = sql => sql.includes('UPDATE reply_material SET consumed_trip_id')
 const INSERT_MESSAGE = sql => sql.includes('INSERT INTO message')
-const COMMIT = sql => sql.trim().toUpperCase() === 'COMMIT'
 
 /** 故障后必须真的退出事务：否则下一次请求会卡在「database is locked」的悬挂事务里。 */
 function assertNoDanglingTransaction(db) {
@@ -147,6 +152,44 @@ function assertNoDanglingTransaction(db) {
   // 能重新开头是「没有悬挂」的直接证据 —— 悬挂事务下这里会抛。
   db.exec('BEGIN IMMEDIATE')
   db.exec('ROLLBACK')
+}
+
+/**
+ * 只在「写入已经在事务内完成、正准备提交」的那一次 COMMIT 上抛错。
+ *
+ * 生产 return 是**两段事务**（`return.ts` 两次 transact）：
+ *   ① 只读准备：inspect 完就提交，此时 trip 仍 running、没有 Message；
+ *   ② 写入提交：transition('done') → INSERT Message → 两段消费 UPDATE，最后一次 COMMIT。
+ * 若只按 SQL 文本匹配 `COMMIT`，注入会命中第 ① 段 —— 那时库里一行都还没写，
+ * 「四部分完整回退」必然成立，等于没验（A 在 770f03c 指出的证据缺口）。
+ *
+ * 所以判据改成**提交前的库内状态**：只有 trip 已 done 的那次才算写入提交。
+ * 同时记录每次 COMMIT 前的状态，用例才能自证「先写了，再提交，提交失败」。
+ */
+function failAtWriteCommit(db, label) {
+  const observed = []
+  const proxy = new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target)
+      if (typeof value !== 'function') return value
+      if (key !== 'exec') return value.bind(target)
+      return (sql) => {
+        if (sql.trim().toUpperCase() === 'COMMIT') {
+          // 在事务内读：看到的就是「即将被提交」的那一份。
+          const inTx = {
+            trip: target.prepare("SELECT status,ended_at FROM trip WHERE id='trip_a'").get(),
+            messages: Number(target.prepare('SELECT count(*) n FROM message').get().n),
+            consumed: target.prepare('SELECT consumed_trip_id c FROM reply_material').get().c,
+            bindingMessage: target.prepare('SELECT message_id m FROM trip_reply_material').get().m,
+          }
+          observed.push(inTx)
+          if (inTx.trip.status === 'done') throw new Error(`injected failure: ${label}`)
+        }
+        return target.exec(sql)
+      }
+    },
+  })
+  return { db: proxy, observed }
 }
 
 // ───────────── 组 1：反向对照 —— 生产链无故障时必须真的成功 ─────────────
@@ -220,29 +263,56 @@ test('D5 事务 · Message 写入失败：已写的 trip done 也必须退回 ru
   assertNoDanglingTransaction(f.db)
 })
 
-// ───────────── 组 4：COMMIT 失败 ─────────────
+// ───────────── 组 4：COMMIT 失败（写入段，不是准备段） ─────────────
+
+test('D5 事务 · [口径] 准备段 COMMIT 早于任何写入，不能当作「提交失败」证据', async (t) => {
+  const f = ready(t)
+  const baseline = fourParts(f.db)
+
+  // 只拦第一次 COMMIT —— 这是旧写法命中位置。它发生在写入阶段之前。
+  let commits = 0
+  const firstOnly = failingOn(f.db, sql => {
+    if (sql.trim().toUpperCase() !== 'COMMIT') return false
+    commits += 1
+    return commits === 1
+  }, 'prep commit')
+
+  await assert.rejects(produce(firstOnly, f), /injected failure: prep commit/)
+
+  // 此时库里从来没有过写入，四部分当然等于基线：这条证明「只按 SQL 文本拦 COMMIT」是空转，
+  // 不能拿它宣称「提交失败后整体回退」。真正验提交的是下面两条。
+  assert.deepEqual(fourParts(f.db), baseline, '准备段失败时本就无写入可回退')
+  assertNoDanglingTransaction(f.db)
+})
 
 test('D5 事务 · COMMIT 失败：写入已全部执行，靠协调器 ROLLBACK 整体退回', async (t) => {
   const f = ready(t)
   const baseline = fourParts(f.db)
 
-  let commitReached = false
-  const db = failingOn(f.db, (sql) => {
-    if (!COMMIT(sql)) return false
-    commitReached = true
-    return true
-  }, 'commit')
-
+  const { db, observed } = failAtWriteCommit(f.db, 'commit')
   await assert.rejects(produce(db, f), /injected failure: commit/)
 
-  assert.equal(commitReached, true, '必须真的走到 COMMIT，否则测的不是提交失败')
+  // 自证：确实走了两段事务，且失败点在第二次 COMMIT。
+  assert.equal(observed.length, 2, '生产链是两段事务：只读准备 + 写入提交')
+  assert.equal(observed[0].trip.status, 'running', '第一段 COMMIT 时还没有任何写入')
+  assert.equal(observed[0].messages, 0)
+  assert.equal(observed[0].consumed, null)
+  // 关键：抛错之前，四部分已经在事务里全部写完 —— 这才是「提交失败」而不是「准备失败」。
+  assert.equal(observed[1].trip.status, 'done')
+  assert.equal(observed[1].trip.ended_at, ended)
+  assert.equal(observed[1].messages, 1)
+  assert.equal(observed[1].consumed, 'trip_a')
+  assert.ok(observed[1].bindingMessage, '绑定回执在提交前也已写好')
+
   assert.deepEqual(fourParts(f.db), baseline, 'COMMIT 失败后四部分必须整体退回')
   assertNoDanglingTransaction(f.db)
 })
 
 test('D5 事务 · COMMIT 失败后未提交的写入不会被后续连接读到', async (t) => {
   const f = ready(t)
-  await assert.rejects(produce(failingOn(f.db, COMMIT, 'commit'), f), /injected failure: commit/)
+  const { db, observed } = failAtWriteCommit(f.db, 'commit')
+  await assert.rejects(produce(db, f), /injected failure: commit/)
+  assert.equal(observed.at(-1)?.trip.status, 'done', '必须是在写完之后的提交点失败')
 
   // 换一条独立连接读：证明不是「只有本连接的视图没提交」。
   const { DatabaseSync } = await import('node:sqlite')
@@ -255,6 +325,8 @@ test('D5 事务 · COMMIT 失败后未提交的写入不会被后续连接读到
   } finally {
     fresh.close()
   }
+  // 未提交是一回事，连接留在悬挂事务里是另一回事：这条也得管。
+  assertNoDanglingTransaction(f.db)
 })
 
 // ───────────── 组 5：失败后可恢复，且只消费一次 ─────────────
@@ -286,7 +358,9 @@ test('D5 事务 · 故障移除后同趟重试成功，且材料只消费一次'
 
 test('D5 事务 · COMMIT 失败后重试同样成功，不产生第二条 Message', async (t) => {
   const f = ready(t)
-  await assert.rejects(produce(failingOn(f.db, COMMIT, 'commit'), f), /injected failure: commit/)
+  const { db, observed } = failAtWriteCommit(f.db, 'commit')
+  await assert.rejects(produce(db, f), /injected failure: commit/)
+  assert.equal(observed.at(-1)?.messages, 1, '失败点必须在 Message 已写入之后')
 
   const retried = await produce(f.db, f)
   assert.equal(retried.status, 'confirmed')

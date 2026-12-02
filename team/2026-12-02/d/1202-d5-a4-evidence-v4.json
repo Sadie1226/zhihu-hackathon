@@ -1,0 +1,112 @@
+{
+  "round": "D5 · COMMIT 用例命中段补正（回应 A 在 770f03c 的审查）",
+  "date": "2026-12-02",
+  "node": "v22.22.2",
+  "baseCommit": "071704d73e50b7a3b3a8056bbabf44f6ecbee495",
+  "fixedProduct": "a4117aebf702c13cb9b8153eb12ebf0dbd7a34f4",
+  "productDiff": "none — 本轮只改 tests/d5-a4-transaction.test.mjs；lib/ 与 app/ 逐字节未动",
+  "productBlobCheck": {
+    "lib/trips/service.ts": "89cff46f3b68f0288fc8979e42db4e1f142907b1",
+    "equalsBaseline": true
+  },
+  "acceptedFinding": {
+    "claim": "3 条 COMMIT 测试拦到了写入前的准备阶段，没测到最终提交失败",
+    "verdict": "成立",
+    "severity": "验收证据缺口，不是产品事务缺陷",
+    "rootCause": "生产 return 的 run() 开两段事务（return.ts 两次 transact）；旧夹具按 SQL 文本 sql.trim().toUpperCase()==='COMMIT' 注入，命中的是第一段只读准备的 COMMIT，而不是第二段写入提交的 COMMIT"
+  },
+  "twoPhaseMeasured": {
+    "method": "临时探针包住 db.exec，在每次 COMMIT 之前用同一连接读四部分（事务内可见）",
+    "commitCount": 2,
+    "commit1": {
+      "phase": "只读准备（inspect / 授权 / 读发现回执）",
+      "trip": { "status": "running", "ended_at": null },
+      "messageCount": 0,
+      "materialConsumedTripId": null,
+      "bindingMessageId": null
+    },
+    "commit2": {
+      "phase": "写入提交（transition done → Message → 两段消费 UPDATE）",
+      "trip": { "status": "done", "ended_at": "2026-12-01T00:02:00.000Z" },
+      "messageCount": 1,
+      "materialConsumedTripId": "trip_a",
+      "bindingMessageId": "non-null"
+    },
+    "conclusion": "旧写法只可能命中 commit1；此时库里没有任何写入，四部分必然等于基线，断言恒真"
+  },
+  "fix": {
+    "file": "tests/d5-a4-transaction.test.mjs",
+    "blob": "2feef51e148e074ed03b263573f464e7e40ab69e",
+    "rule": "不在 SQL 文本上判，而在提交前的库内状态上判：只有 trip.status='done' 的那次 COMMIT 才是写入提交",
+    "helper": "failAtWriteCommit(db,label) 返回 { db: proxy, observed }；observed 记录每次 COMMIT 前的四部分",
+    "selfProof": [
+      "observed.length === 2（生产确实是两段事务）",
+      "observed[0].trip.status === 'running' 且 messages === 0 且 consumed === null（第一段无写入）",
+      "observed[1].trip.status === 'done' 且 messages === 1 且 consumed === 'trip_a' 且 bindingMessage 非空（抛错前已全部写入）"
+    ]
+  },
+  "cases": {
+    "total": 10,
+    "passed": 10,
+    "changed": [5, 6, 7, 9],
+    "list": [
+      { "id": 1, "name": "反向对照：生产链无故障时四部分同时落地", "fault": "none" },
+      { "id": 2, "name": "第二段 UPDATE 失败", "fault": "UPDATE trip_reply_material SET message_id 抛错" },
+      { "id": 3, "name": "第一段 UPDATE 失败", "fault": "UPDATE reply_material SET consumed_trip_id 抛错" },
+      { "id": 4, "name": "Message 写入失败", "fault": "INSERT INTO message 抛错" },
+      { "id": 5, "name": "[口径] 准备段 COMMIT 早于任何写入，不能当作提交失败证据", "fault": "只拦第 1 次 COMMIT", "expect": "四部分等于基线（证明旧写法是空转）" },
+      { "id": 6, "name": "COMMIT 失败：写入已全部执行，靠协调器 ROLLBACK 整体退回", "fault": "写入段 COMMIT 抛错", "expect": "observed 两段自证 + 四部分整体退回 + 无悬挂事务" },
+      { "id": 7, "name": "COMMIT 失败后未提交的写入不会被后续连接读到", "fault": "写入段 COMMIT 抛错", "expect": "独立只读连接读到 running / 0 message / 未消费 / 回执未绑 + 无悬挂事务" },
+      { "id": 8, "name": "故障移除后同趟重试成功，且材料只消费一次", "fault": "先 UPDATE 失败再真实重试" },
+      { "id": 9, "name": "COMMIT 失败后重试同样成功，不产生第二条 Message", "fault": "写入段 COMMIT 失败后重试" },
+      { "id": 10, "name": "故障回滚后另一条连接能立刻取得写锁", "fault": "UPDATE 失败后开新连接" }
+    ]
+  },
+  "negativeValidation": [
+    {
+      "target": "产品事务协调器的 ROLLBACK",
+      "patch": "service.ts transaction() 的 catch 内去掉 if (db.isTransaction) db.exec('ROLLBACK')",
+      "command": "NODE_OPTIONS= node --test tests/d5-a4-transaction.test.mjs",
+      "result": { "pass": 1, "fail": 9 },
+      "red": [2, 3, 4, 5, 6, 7, 8, 9, 10],
+      "green": [1],
+      "reading": "唯一绿的是反向对照（它不需要回滚）；三条 COMMIT 用例均红，说明它们真的依赖协调器在提交失败后回滚",
+      "restoredBlob": "89cff46f3b68f0288fc8979e42db4e1f142907b1",
+      "restoredVerified": "git hash-object 与基线一致，git diff 该文件为空"
+    },
+    {
+      "target": "测试自身的注入判据（门禁有没有牙）",
+      "patch": "把判据改回旧写法：提交前 status==='running' 就抛错（等价于按 SQL 文本命中第一段）",
+      "command": "NODE_OPTIONS= node --test tests/_neg-commit.test.mjs（测试文件副本，跑完即删）",
+      "result": { "pass": 7, "fail": 3 },
+      "red": [6, 7, 9],
+      "reading": "恰好是三条 COMMIT 用例变红，其余七条不受影响：证明这组断言专门在防「注入打错段」，A 指出的缺口若复发会立刻变红",
+      "cleanup": "副本已删除，工作区只剩测试文件一处改动"
+    }
+  ],
+  "suite": {
+    "command": "NODE_OPTIONS= node --test tests/*.test.mjs",
+    "total": 649,
+    "pass": 648,
+    "fail": 1,
+    "failing": "tests/db.test.mjs『parallel processes initialize …』（Windows 并发建库，已知预存在竞态）",
+    "excludingDbTest": { "command": "node --test $(ls tests/*.test.mjs | grep -v tests/db.test.mjs)", "tests": 639, "pass": 639, "fail": 0 },
+    "flakeBaseline": {
+      "method": "把本轮测试文件临时还原到 071704d 版本后单跑 tests/db.test.mjs 三次",
+      "runs": [
+        { "pass": 8, "fail": 2 },
+        { "pass": 8, "fail": 2 },
+        { "pass": 8, "fail": 2 }
+      ],
+      "conclusion": "与本轮改动无交集：db.test.mjs 不加载事务测试；还原后同样 8/10"
+    }
+  },
+  "gates": { "tsc": 0, "lint": 0 },
+  "notVerified": [
+    "真实 SQLite IO 错误（磁盘满 / IOERR）下的内部事务状态：本轮仍是 Proxy 注入，只证明代码路径",
+    "真实知乎外网与真实模型：generate 仍是仓库内本地 composeReturnMessage",
+    "HTTP 成功采用链、A6 页面与真机、OAuth",
+    "真双连接并发写同一趟（引用 A 的历史结论，本轮未重跑）",
+    "12 库冷回放"
+  ]
+}
