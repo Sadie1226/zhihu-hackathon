@@ -37,7 +37,10 @@ const network = []
 const pageErrors = []
 const check = (name, ok, detail) => { assert.ok(ok, name); checks.push({ name, passed: true, ...(detail ? { detail } : {}) }) }
 
-const upstream = httpServer((req, res) => {
+// 受控上游：可整体变慢，用来把「请求真的还在路上」这件事做成可观测状态。
+let upstreamDelay = 0
+const upstream = httpServer(async (req, res) => {
+  if (upstreamDelay) await delay(upstreamDelay)
   res.setHeader('Content-Type', 'application/json')
   res.end(JSON.stringify({ Code: 0, Data: { Items: [1, 2, 3].map(i => ({
     Title: `受控发现${i}`, ContentText: '受控 HTTP 资料，非真实知乎', Url: `https://www.zhihu.com/question/${9900 + i}`,
@@ -186,6 +189,100 @@ try {
   const recovered = db.prepare("SELECT * FROM trip WHERE dog_id='d_br_race'").all()
   check('再次点击恢复竞争 active 并推进同一趟', recovered.length === 1 && recovered[0].status === 'done')
   await race.screenshot({ path: join(out, `d-a6-05-${stamp}.png`), fullPage: true })
+
+  // ── D-A6-09 晚回包隔离 ─────────────────────────────────────
+  const cookie3 = await login()
+  const cookie4 = await login()
+  insertDog('d_br_foreign', cookie3)
+  insertDog('d_br_leaving', cookie4)
+  const context3 = await makeContext(cookie3)
+  const context4 = await makeContext(cookie4)
+
+  // ① 归属不符的回包：真回包被换成另一趟 —— 页面必须拒绝采用、不渲染、也不让服务端替它推进。
+  const foreign = await context3.newPage()
+  foreign.on('pageerror', e => pageErrors.push(e.message))
+  let foreignOnce = true
+  await foreign.route(/\/api\/trips\/[^/]+\/advance$/, async route => {
+    if (!foreignOnce) return route.continue()
+    foreignOnce = false
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ trip: { id: 'trip_foreign_reply', status: 'done' }, phase: 'confirmed' }),
+    })
+  })
+  await foreign.goto(base + '/trip')
+  const foreignAction = foreign.getByRole('region', { name: '出行操作' })
+  await foreignAction.waitFor()
+  await delay(2000)
+  await foreignAction.getByRole('button').first().click()
+  await foreignAction.getByRole('alert').waitFor()
+  const foreignAlert = await foreignAction.getByRole('alert').textContent()
+  check('归属不符的回包不被采用（页面要求重新核对）', /核对/.test(foreignAlert ?? ''), { foreignAlert })
+  check('归属不符的回包不渲染归来内容', (await foreign.getByRole('heading', { name: '这趟带回来的' }).count()) === 0)
+  const afterForeign = db.prepare("SELECT status FROM trip WHERE dog_id='d_br_foreign'").all()
+  check('归属不符的回包没有替服务端推进', afterForeign.length === 1 && afterForeign[0].status === 'pending', { afterForeign })
+
+  // 撤掉替换后重试：回到真实回包并完成（证明上一步不是把入口弄坏了）。
+  await foreignAction.getByRole('button').first().click()
+  await foreign.getByRole('heading', { name: '这趟带回来的' }).waitFor()
+  check('撤掉替换后重试回到真实回包并完成',
+    db.prepare("SELECT status FROM trip WHERE dog_id='d_br_foreign'").get()?.status === 'done')
+  await foreign.screenshot({ path: join(out, `d-a6-09-foreign-${stamp}.png`), fullPage: true })
+
+  // ② 离页迟到回包：请求真在途 → 离开页面（卸载即 abort）→ 回包不写进页面 → 服务端仍完成。
+  const leaving = await context4.newPage()
+  leaving.on('pageerror', e => pageErrors.push(e.message))
+  const failedRequests = []
+  leaving.on('requestfailed', r => failedRequests.push({ path: new URL(r.url()).pathname, reason: r.failure()?.errorText }))
+  await leaving.goto(base + '/trip')
+  const leavingAction = leaving.getByRole('region', { name: '出行操作' })
+  await leavingAction.waitFor()
+  await delay(2000)
+  upstreamDelay = 4000
+  await leavingAction.getByRole('button').first().click()
+  let inflight = null
+  for (let i = 0; i < 40; i++) {
+    const row = db.prepare("SELECT status FROM trip WHERE dog_id='d_br_leaving'").get()
+    if (row && row.status !== 'done') { inflight = row.status; break }
+    await delay(100)
+  }
+  check('点击后回包确实还在路上（不是已完成）', inflight !== null, { inflight })
+
+  // dev 首击偶尔丢导航（已作为未定性观察回交），这里把「真的离开了」做成确定性前置，
+  // 否则回包没被取消只说明没走成，不说明隔离失效。
+  const leaveLink = leaving.getByRole('link', { name: /回小屋/ })
+  let left = false
+  for (let attempt = 0; attempt < 3 && !left; attempt++) {
+    try {
+      await leaveLink.click({ timeout: 3000 })
+      await leaving.waitForURL(url => !url.pathname.endsWith('/trip'), { timeout: 6000 })
+      left = true
+    } catch { await delay(300) }
+  }
+  check('前置：这一击真的离开了 /trip（不是没走成）', left, { url: leaving.url() })
+
+  for (let i = 0; i < 80 && !failedRequests.some(f => f.path.includes('/advance')); i++) await delay(100)
+  const aborted = failedRequests.find(f => f.path.includes('/advance'))
+  result.scope.leavingFailures = failedRequests
+  result.scope.leavingInflight = inflight
+  result.scope.leavingUrl = leaving.url()
+  check('离开页面后迟到的回包被取消，没有写进页面', !!aborted && /ABORTED/i.test(aborted.reason ?? ''), { aborted })
+
+  let serverDone = false
+  for (let i = 0; i < 200; i++) {
+    if (db.prepare("SELECT status FROM trip WHERE dog_id='d_br_leaving'").get()?.status === 'done') { serverDone = true; break }
+    await delay(100)
+  }
+  check('客户端取消不撤销服务端这一趟（服务端仍完成）', serverDone)
+  upstreamDelay = 0
+
+  await leaving.goto(base + '/trip')
+  await leaving.getByRole('heading', { name: '这趟带回来的' }).waitFor()
+  const leavingButton = await leavingAction.getByRole('button').first()
+    .evaluate(b => ({ text: b.textContent, disabled: b.disabled }))
+  check('回到页面以服务端为准，入口没有卡在忙碌态',
+    leavingButton.disabled === false && !/正在看看/.test(leavingButton.text ?? ''), leavingButton)
+  await leaving.screenshot({ path: join(out, `d-a6-09-leaving-${stamp}.png`), fullPage: true })
 
   check('无浏览器运行时错误', pageErrors.length === 0, { pageErrors })
   result.passed = true

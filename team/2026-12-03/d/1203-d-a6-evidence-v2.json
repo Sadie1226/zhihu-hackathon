@@ -1,0 +1,777 @@
+{
+  "round": "D-A6 固定候选 65e0b80 复核补正（回应 A 对 1989b2d 的部分接收）",
+  "date": "2026-12-03",
+  "node": "v22.22.2",
+  "fixedCandidate": "1989b2d719d93f6e80d7a224c93a66145b5d1a9e",
+  "acceptanceBaseline": "65e0b80249eeb5a152f91f7ae31667f73233fa89",
+  "productCode": "a34b0354684b8f51e771817409533dd3d9c3baab",
+  "productDiff": "none（git diff a34b035 HEAD -- app components lib contracts 为空）",
+  "corrections": [
+    {
+      "id": "C1",
+      "item": "6 小时间隔反例",
+      "file": "tests/a6-d07-quota-compat.test.mjs",
+      "case": "D-A6-07 6 小时间隔反例：未满 6 小时 409，满 6 小时即放行并真落 pending",
+      "method": "同一判据两侧各打一发：差 90 秒满 6h 仍 409 且零写入；已过 6h90s 必须 200 并真落 pending（不是一律拒绝）",
+      "negative": "把判据窗口放宽 10 倍 → 只这一条红（1 红 7 绿），还原后 blob 89cff46f… 逐字节一致"
+    },
+    {
+      "id": "C2",
+      "item": "第二趟前的消费快照",
+      "file": "tests/a6-d08-durable-receipt.test.mjs",
+      "case": "D-A6-08 材料排他：第二趟开跑前的消费快照，创建与推进都不得改动它",
+      "method": "旧写法在第二趟推进之后才读 consumedBefore，自己跟自己比恒真。改为第二趟开跑前取 receipt/binding/message 整行快照，创建后与推进后各 deepEqual 一次；另造第二份材料，证明第二趟确实会消费材料（不是整条路径空转）",
+      "negative": "拆掉三层应用层排他（选择过滤 + current 校验 + UPDATE 条件）→ 第二趟写回执被库触发器挡下，advance 503，该条红（1 红 4 绿）；还原 blob 90811f55… 逐字节一致"
+    },
+    {
+      "id": "C3",
+      "item": "页面晚回包隔离证据",
+      "file": "scripts/d5-a4/a6-d-browser.mjs",
+      "case": "D-A6-09 ①归属不符的回包 ②离页迟到回包",
+      "method": "① 真回包被换成另一趟：页面必须报核对错误、不渲染归来内容、且服务端那一发根本没跑（库中仍 pending），撤掉替换后重试完成；② 上游延迟 4s 让回包真在途 → 离开 /trip（卸载即 abort）→ 该 advance 以 net::ERR_ABORTED 结束、回包不写进页面 → 服务端仍把这一趟做完 → 回到页面以服务端为准且入口没卡在忙碌态",
+      "negative": "① 删 trip-action-flow 的 trip.id 归属守卫 → 页面不再报错、用例超时红；② 删 TripActions 卸载时的 action.abort() → 「迟到的回包被取消」红。两次均已还原（blob 1106d600… / 7da087e0…）"
+    }
+  ],
+  "layers": {
+    "component": {
+      "command": "NODE_OPTIONS= node --test tests/a6-d0*.test.mjs",
+      "files": 8,
+      "tests": 46,
+      "pass": 46,
+      "fail": 0
+    },
+    "http": {
+      "head": "1989b2d719d93f6e80d7a224c93a66145b5d1a9e",
+      "productDiff": "",
+      "node": "v22.22.2",
+      "checks": [
+        {
+          "name": "匿名读书能力 404",
+          "passed": true
+        },
+        {
+          "name": "本人能力 200 且 advance=true",
+          "passed": true
+        },
+        {
+          "name": "能力响应 no-store + Vary 含 Cookie",
+          "passed": true,
+          "detail": {
+            "cacheControl": "no-store",
+            "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Cookie, Accept-Encoding"
+          }
+        },
+        {
+          "name": "受控问候已送达",
+          "passed": true
+        },
+        {
+          "name": "真实回应接口生成材料",
+          "passed": true,
+          "detail": {
+            "status": 200
+          }
+        },
+        {
+          "name": "创建 200 且 pending",
+          "passed": true
+        },
+        {
+          "name": "同键重放回同一 trip",
+          "passed": true
+        },
+        {
+          "name": "同键重放只落一趟",
+          "passed": true
+        },
+        {
+          "name": "真实 advance 采用成功 done",
+          "passed": true,
+          "detail": {
+            "status": 200
+          }
+        },
+        {
+          "name": "材料恰好消费一次且回执绑定",
+          "passed": true
+        },
+        {
+          "name": "真实搜索只发生一次",
+          "passed": true,
+          "detail": {
+            "queries": [
+              "秋天的树",
+              "下雪的地方",
+              "下雪的地方"
+            ]
+          }
+        },
+        {
+          "name": "读回自动 Message",
+          "passed": true
+        },
+        {
+          "name": "读回 Find 成员",
+          "passed": true
+        },
+        {
+          "name": "done 后同键重放回原 done",
+          "passed": true
+        },
+        {
+          "name": "重放不刷新消费时间、不多写 Message",
+          "passed": true
+        },
+        {
+          "name": "第三账号推进别人的趟 404",
+          "passed": true
+        },
+        {
+          "name": "第三账号对别人狗创建 404",
+          "passed": true
+        },
+        {
+          "name": "跨站创建 409",
+          "passed": true
+        },
+        {
+          "name": "未知字段 409",
+          "passed": true
+        },
+        {
+          "name": "输入反例不留行",
+          "passed": true
+        },
+        {
+          "name": "搜索故障 503 且本趟仍 running",
+          "passed": true
+        },
+        {
+          "name": "失败不留 Message/消费",
+          "passed": true
+        },
+        {
+          "name": "故障移除后同一趟恢复 done",
+          "passed": true
+        },
+        {
+          "name": "新进程重放同一趟 confirmed",
+          "passed": true
+        },
+        {
+          "name": "新进程回执与首次时间稳定",
+          "passed": true
+        },
+        {
+          "name": "新进程重放不再搜索",
+          "passed": true,
+          "detail": {
+            "queries": [
+              "秋天的树",
+              "下雪的地方",
+              "下雪的地方"
+            ]
+          }
+        },
+        {
+          "name": "登出后创建 404",
+          "passed": true
+        },
+        {
+          "name": "默认模式库版本是 8",
+          "passed": true,
+          "detail": {
+            "version": 8
+          }
+        },
+        {
+          "name": "默认 8 能力 false",
+          "passed": true
+        },
+        {
+          "name": "默认 8 带 requestId 409",
+          "passed": true
+        },
+        {
+          "name": "默认 8 advance 路由 404",
+          "passed": true
+        },
+        {
+          "name": "默认 8 原合法 create 仍 200",
+          "passed": true
+        },
+        {
+          "name": "默认 8 没有 12 的表",
+          "passed": true
+        }
+      ],
+      "network": [
+        {
+          "path": "/api/trips/capabilities",
+          "status": 404,
+          "method": "GET"
+        },
+        {
+          "path": "/api/auth/development",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/auth/development",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/auth/development",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200,
+          "method": "GET"
+        },
+        {
+          "path": "/api/replies",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_a/trips",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_a/trips",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/advance",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/message",
+          "status": 200,
+          "method": "GET"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/finds",
+          "status": 200,
+          "method": "GET"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_a/trips",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/advance",
+          "status": 404,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_a/trips",
+          "status": 404,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_b/trips",
+          "status": 409,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_b/trips",
+          "status": 409,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_b/trips",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_c00d26e9bc596ad3ac283ad3a45ce3f163a0303e1adaf764580e1e641679a251/advance",
+          "status": 503,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_c00d26e9bc596ad3ac283ad3a45ce3f163a0303e1adaf764580e1e641679a251/advance",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/advance",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/auth/logout",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_a/trips",
+          "status": 404,
+          "method": "POST"
+        },
+        {
+          "path": "/api/auth/development",
+          "status": 200,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200,
+          "method": "GET"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_old/trips",
+          "status": 409,
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_afb3d047aeff794cec16e113c8971f4b6abf70c294f008d62902950b990f0ed1/advance",
+          "status": 404,
+          "method": "POST"
+        },
+        {
+          "path": "/api/dogs/d_a6_http_old/trips",
+          "status": 200,
+          "method": "POST"
+        }
+      ],
+      "queries": [
+        "秋天的树",
+        "下雪的地方",
+        "下雪的地方"
+      ],
+      "scope": {
+        "capsHeaders": {
+          "cache-control": "no-store",
+          "connection": "keep-alive",
+          "content-encoding": "gzip",
+          "content-type": "application/json",
+          "date": "Thu, 03 Dec 2026 08:20:20 GMT",
+          "keep-alive": "timeout=5",
+          "transfer-encoding": "chunked",
+          "vary": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Cookie, Accept-Encoding"
+        }
+      },
+      "startedAt": "2026-12-03T08:20:10.761Z",
+      "passed": true,
+      "finishedAt": "2026-12-03T08:20:56.279Z",
+      "summary": {
+        "total": 33,
+        "passed": 33,
+        "failed": 0
+      }
+    },
+    "browser": {
+      "head": "1989b2d719d93f6e80d7a224c93a66145b5d1a9e",
+      "node": "v22.22.2",
+      "checks": [
+        {
+          "name": "页面点击的创建请求已落库（丢的是响应，不是请求）",
+          "passed": true
+        },
+        {
+          "name": "丢包后重试仍回原趟，库中只有一趟且 done",
+          "passed": true
+        },
+        {
+          "name": "明确 409 后页面报错，且库中仍只有竞争那一趟",
+          "passed": true
+        },
+        {
+          "name": "再次点击恢复竞争 active 并推进同一趟",
+          "passed": true
+        },
+        {
+          "name": "归属不符的回包不被采用（页面要求重新核对）",
+          "passed": true,
+          "detail": {
+            "foreignAlert": "出行记录需要重新核对，请重新读取。 已保存的记录不会因为重试而清空。"
+          }
+        },
+        {
+          "name": "归属不符的回包不渲染归来内容",
+          "passed": true
+        },
+        {
+          "name": "归属不符的回包没有替服务端推进",
+          "passed": true,
+          "detail": {
+            "afterForeign": [
+              {
+                "status": "pending"
+              }
+            ]
+          }
+        },
+        {
+          "name": "撤掉替换后重试回到真实回包并完成",
+          "passed": true
+        },
+        {
+          "name": "点击后回包确实还在路上（不是已完成）",
+          "passed": true,
+          "detail": {
+            "inflight": "pending"
+          }
+        },
+        {
+          "name": "前置：这一击真的离开了 /trip（不是没走成）",
+          "passed": true,
+          "detail": {
+            "url": "http://127.0.0.1:52215/home"
+          }
+        },
+        {
+          "name": "离开页面后迟到的回包被取消，没有写进页面",
+          "passed": true,
+          "detail": {
+            "aborted": {
+              "path": "/api/trips/trip_owner_schedule_v1_29ec29c9837b302a6fd78addeddea4d8fdc9d3222529c3456e4d4993970aa72a/advance",
+              "reason": "net::ERR_ABORTED"
+            }
+          }
+        },
+        {
+          "name": "客户端取消不撤销服务端这一趟（服务端仍完成）",
+          "passed": true
+        },
+        {
+          "name": "回到页面以服务端为准，入口没有卡在忙碌态",
+          "passed": true,
+          "detail": {
+            "text": "再出去看看",
+            "disabled": false
+          }
+        },
+        {
+          "name": "无浏览器运行时错误",
+          "passed": true,
+          "detail": {
+            "pageErrors": []
+          }
+        }
+      ],
+      "network": [
+        {
+          "path": "/api/session",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "failed": "/api/session",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/dogs/d_br_lost/trips",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/trips/capabilities",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "path": "/api/session",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "attempt": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/advance",
+          "method": "POST"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "failed": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/message",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/dogs/d_br_lost/invitations",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/invitations",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/message",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 409
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/session",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 409
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_fffaff91d9103945840601eb8be5a3f65e555386d6897f8fd43c63280cbf4a91",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_fffaff91d9103945840601eb8be5a3f65e555386d6897f8fd43c63280cbf4a91/advance",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/trips",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_fffaff91d9103945840601eb8be5a3f65e555386d6897f8fd43c63280cbf4a91/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_race/invitations",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_fffaff91d9103945840601eb8be5a3f65e555386d6897f8fd43c63280cbf4a91/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_fffaff91d9103945840601eb8be5a3f65e555386d6897f8fd43c63280cbf4a91/message",
+          "status": 200
+        },
+        {
+          "failed": "/api/session",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "path": "/api/session",
+          "status": 200
+        },
+        {
+          "failed": "/api/dogs/d_br_lost/trips",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/trips/capabilities",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "path": "/api/trips/capabilities",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/trips",
+          "status": 200
+        },
+        {
+          "failed": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/message",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "failed": "/api/dogs/d_br_lost/invitations",
+          "reason": "net::ERR_ABORTED"
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/dogs/d_br_lost/invitations",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/finds",
+          "status": 200
+        },
+        {
+          "path": "/api/trips/trip_owner_schedule_v1_ad7c57044b133f11a17fc5fa4b9443ce3e515665cca4b2c10693e9b9e3856444/message",
+          "status": 200
+        }
+      ],
+      "pageErrors": [],
+      "scope": {
+        "workerButton": {
+          "text": "正在看看…",
+          "disabled": true
+        },
+        "leavingFailures": [
+          {
+            "path": "/api/session",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/dogs/d_br_leaving/trips",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/trips/capabilities",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/trips/trip_owner_schedule_v1_29ec29c9837b302a6fd78addeddea4d8fdc9d3222529c3456e4d4993970aa72a/advance",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/dogs/d_br_leaving/trips",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/session",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/dogs/d_br_leaving/trips",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/trips/capabilities",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/trips/trip_owner_schedule_v1_29ec29c9837b302a6fd78addeddea4d8fdc9d3222529c3456e4d4993970aa72a/finds",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/trips/trip_owner_schedule_v1_29ec29c9837b302a6fd78addeddea4d8fdc9d3222529c3456e4d4993970aa72a/message",
+            "reason": "net::ERR_ABORTED"
+          },
+          {
+            "path": "/api/dogs/d_br_leaving/invitations",
+            "reason": "net::ERR_ABORTED"
+          }
+        ],
+        "leavingInflight": "pending",
+        "leavingUrl": "http://127.0.0.1:52215/home"
+      },
+      "passed": true,
+      "summary": {
+        "total": 14,
+        "passed": 14,
+        "failed": 0
+      }
+    }
+  },
+  "suite": {
+    "excludingDbTest": {
+      "tests": 694,
+      "pass": 694,
+      "fail": 0
+    },
+    "dbTest": {
+      "tests": 10,
+      "pass": 8,
+      "fail": 2,
+      "note": "Windows 并发建库预存在竞态，与本轮改动无交集"
+    },
+    "tsc": 0,
+    "lint": 0
+  },
+  "stability": {
+    "browser": "连续 3 次 14/14（第 4 次在还原产品代码后再跑仍 14/14）",
+    "browserNote": "dev 首击偶发丢导航已做成确定性前置（重试并断言真的离开 /trip），避免「没走成」被误判成隔离失效"
+  },
+  "notVerified": [
+    "Node24（本机只有 v22.22.2）",
+    "真实知乎外网",
+    "正式 OAuth",
+    "两物理手机",
+    "发布/上线 READY",
+    "真实 LLM"
+  ]
+}

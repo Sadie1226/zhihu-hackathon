@@ -34,6 +34,40 @@ test('D-A6-07 新 key 仍受 6 小时间隔：刚出发过就 409，且不留 pe
   assertNoWrites(db, before, '间隔不足时新意图不得落 pending')
 })
 
+/**
+ * 反例：只证「间隔不足就 409」是半边证据 —— 判据若写成「一律拒绝」也能全绿。
+ * 这里用同一判据的两侧各打一发：差 90 秒满 6 小时仍拒，过了 6 小时 90 秒必须放行。
+ * 时间戳直接落在库里的 started_at 上，用真实时钟判，不注水时钟。
+ */
+test('D-A6-07 6 小时间隔反例：未满 6 小时 409，满 6 小时即放行并真落 pending', async t => {
+  const { db } = isolated(t)
+  const seedDone = (dogId, hoursAgo) => {
+    const started = new Date(Date.now() - hoursAgo * 3600_000).toISOString()
+    db.prepare(`INSERT INTO trip(id,dog_id,seq,status,trigger,created_at,started_at,ended_at)
+      VALUES(?,?,1,'done','auto',?,?,?)`).run(`seed_${dogId}`, dogId, started, started, started)
+  }
+
+  // ① 窗内：差 90 秒才满 6 小时。
+  const short = secondOwner(db, 'd07_gap_short')
+  seedDone('d07_gap_short', 6 - 90 / 3600)
+  const shortBefore = counts(db)
+  const blocked = await createCall(db, short, 'd07_gap_short', { trigger: 'auto', requestId: KEY })
+  assert.equal(blocked.status, 409)
+  assert.equal((await blocked.json()).code, 'CONFLICT')
+  assertNoWrites(db, shortBefore, '未满 6 小时不得落 pending')
+
+  // ② 窗外：已过 6 小时 90 秒 —— 同一条判据必须放行。
+  const ready = secondOwner(db, 'd07_gap_ready')
+  seedDone('d07_gap_ready', 6 + 90 / 3600)
+  const readyBefore = counts(db)
+  const allowed = await createCall(db, ready, 'd07_gap_ready', { trigger: 'auto', requestId: KEY })
+  assert.equal(allowed.status, 200, '间隔已满足时必须放行，不能一律拒绝')
+  const created = (await allowed.json()).trip
+  assert.equal(created.status, 'pending')
+  assert.deepEqual(counts(db), { ...readyBefore, trips: readyBefore.trips + 1 }, '放行时才允许新增一行')
+  assert.equal(tripRow(db, created.id).dog_id, 'd07_gap_ready')
+})
+
 test('D-A6-07 新 key 仍受每日次数：当天已两次出发后 409，且不留 pending', async t => {
   const { db } = isolated(t)
   const owner = secondOwner(db, 'd07_quota')

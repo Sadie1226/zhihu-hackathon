@@ -115,14 +115,20 @@ export function seedMaterial(db, ownerDog, peerDog, options = {}) {
   // 材料正文必须是 extractReplyMaterial 的产物，否则 prepare 的契约校验会拒绝。
   const materialText = options.materialText ?? '秋天的树'
   const category = options.category ?? '自然风景'
-  insertExchange(db, 'ex_a6d', peerDog.id, ownerDog.id, 1,
+  // 同一条用例要造第二份材料时用 tag 区分行 id，避免主键打架。
+  const tag = options.tag ?? ''
+  const exchangeId = `ex_a6d${tag}`
+  const replyId = `reply_a6d${tag}`
+  const materialId = `mat_a6d${tag}`
+  const seq = options.seq ?? 1
+  insertExchange(db, exchangeId, peerDog.id, ownerDog.id, seq,
     { kind: 'co_owner_message', message: '想看风景', fromOwnerOf: peerDog.id }, at)
-  db.prepare('UPDATE exchange SET delivered_at=? WHERE id=?').run(at, 'ex_a6d')
+  db.prepare('UPDATE exchange SET delivered_at=? WHERE id=?').run(at, exchangeId)
   db.prepare('INSERT INTO reply(id,exchange_id,text,created_at) VALUES(?,?,?,?)')
-    .run('reply_a6d', 'ex_a6d', replyText, at)
+    .run(replyId, exchangeId, replyText, at)
   db.prepare('INSERT INTO reply_material(id,reply_id,dog_id,text,category,created_at) VALUES(?,?,?,?,?,?)')
-    .run('mat_a6d', 'reply_a6d', ownerDog.id, materialText, category, at)
-  return { materialId: 'mat_a6d', replyId: 'reply_a6d', exchangeId: 'ex_a6d', text: materialText, category, at }
+    .run(materialId, replyId, ownerDog.id, materialText, category, at)
+  return { materialId, replyId, exchangeId, text: materialText, category, at }
 }
 
 export function tripRow(db, tripId) {
