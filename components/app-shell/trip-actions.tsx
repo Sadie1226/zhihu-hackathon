@@ -17,6 +17,7 @@ export function TripActions({ dogId, trip, disabled, onChanged }: {
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
   const action = useRef<AbortController | null>(null)
+  const active = useRef(false)
   const flow = useRef<ReturnType<typeof createTripActionFlow> | null>(null)
   if (!flow.current) flow.current = createTripActionFlow({
     async list(signal) {
@@ -32,6 +33,7 @@ export function TripActions({ dogId, trip, disabled, onChanged }: {
 
   useEffect(() => {
     const controller = new AbortController()
+    active.current = true
     setCapability('loading')
     void api<{ advance: boolean }>('/api/trips/capabilities', undefined, 'GET', controller.signal)
       .then(value => {
@@ -41,7 +43,7 @@ export function TripActions({ dogId, trip, disabled, onChanged }: {
         if (identityAccessDenied(error)) { setCapability('disabled'); void refresh() }
         else setCapability('failed')
       })
-    return () => { controller.abort(); action.current?.abort() }
+    return () => { active.current = false; controller.abort(); action.current?.abort() }
   }, [capRevision, refresh])
 
   async function proceed() {
@@ -67,7 +69,17 @@ export function TripActions({ dogId, trip, disabled, onChanged }: {
       onChanged()
       if (identityAccessDenied(error)) { setCapability('disabled'); void refresh() }
     } finally {
-      if (!controller.signal.aborted) { action.current = null; setBusy(false) }
+      // Cancellation discards results, but it must still return this request's
+      // operation lock. A late completion may never unlock a newer request.
+      if (action.current === controller) {
+        action.current = null
+        if (active.current) {
+          setBusy(false)
+          if (controller.signal.aborted) {
+            setMessage('这次读取已中断，已保存的出行仍会保留，可以继续看看。')
+          }
+        }
+      }
     }
   }
 
