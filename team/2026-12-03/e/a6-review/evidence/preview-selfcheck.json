@@ -1,0 +1,104 @@
+{
+  "base": "http://127.0.0.1:3221",
+  "at": "2026-12-03T09:07:50.694Z",
+  "passed": true,
+  "steps": [
+    {
+      "name": "adopt-auth",
+      "ok": true
+    },
+    {
+      "name": "adopt-name",
+      "ok": true
+    },
+    {
+      "name": "adopt-enter-home",
+      "ok": true,
+      "detail": "/home"
+    },
+    {
+      "name": "home-render",
+      "ok": true,
+      "detail": "9 张图"
+    },
+    {
+      "name": "home-no-overflow",
+      "ok": true,
+      "detail": "375/375"
+    },
+    {
+      "name": "home-entry-聊聊",
+      "ok": true
+    },
+    {
+      "name": "home-entry-心愿",
+      "ok": true
+    },
+    {
+      "name": "home-entry-来信",
+      "ok": true
+    },
+    {
+      "name": "home-entry-设置",
+      "ok": true
+    },
+    {
+      "name": "home-entry-档案",
+      "ok": true,
+      "detail": "领养步骤 / 看山的小屋 / 档案 / 查看旅途：在家 / 小屋功能 / 和看山聊聊 / 你的看山穿搭 / 关闭面板"
+    },
+    {
+      "name": "panel-聊聊",
+      "ok": true,
+      "detail": "打开后 201 字，关闭后可见关闭键=false"
+    },
+    {
+      "name": "panel-心愿",
+      "ok": true,
+      "detail": "打开后 195 字，关闭后可见关闭键=false"
+    },
+    {
+      "name": "page/trip",
+      "ok": true,
+      "detail": "/trip | 99 字 | ← 回小屋 测试身份 · 模拟知乎资料 · 参考外观 它在家里，慢慢过今天。 出去看看 它会带着自己的兴趣和心愿去看看，出发次数与间隔仍按原来的约定。 它还在家里。 开发预览 · "
+    },
+    {
+      "name": "overflow/trip",
+      "ok": true,
+      "detail": "375/375"
+    },
+    {
+      "name": "page/mailbox",
+      "ok": true,
+      "detail": "/mailbox | 81 字 | 看山出门 回小屋 来信 有些话，会在路上多走一会儿。 捎句话 新到来信已读完 邀请与回音 朋友来信 寄出的捎话 刷新这一叠信 信箱里还安静着。有些东西会慢慢到来。"
+    },
+    {
+      "name": "overflow/mailbox",
+      "ok": true,
+      "detail": "375/375"
+    },
+    {
+      "name": "page/journal",
+      "ok": true,
+      "detail": "/journal | 112 字 | 看山出门 回小屋 手账 走过的路、收到的信，都留在这里。 旅途 来往 收到的礼物 刷新手账 还没有出过门。等它第一次出发，这里就会记下第一页。 已经翻到最早的记录了。 刷新这一页 "
+    },
+    {
+      "name": "overflow/journal",
+      "ok": true,
+      "detail": "375/375"
+    },
+    {
+      "name": "sample-marker/e6-preview",
+      "ok": true
+    },
+    {
+      "name": "sample-marker/e7-preview",
+      "ok": true
+    },
+    {
+      "name": "no-page-errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+[
+  {
+    "kind": "overflow",
+    "viewport": 320,
+    "path": "/home",
+    "ok": false,
+    "detail": "338/320"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 320,
+    "path": "/trip",
+    "ok": true,
+    "detail": "320/320"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 320,
+    "path": "/mailbox",
+    "ok": true,
+    "detail": "320/320"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 320,
+    "path": "/journal",
+    "ok": true,
+    "detail": "320/320"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 375,
+    "path": "/home",
+    "ok": true,
+    "detail": "375/375"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 375,
+    "path": "/trip",
+    "ok": true,
+    "detail": "375/375"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 375,
+    "path": "/mailbox",
+    "ok": true,
+    "detail": "375/375"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 375,
+    "path": "/journal",
+    "ok": true,
+    "detail": "375/375"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 1440,
+    "path": "/home",
+    "ok": true,
+    "detail": "1440/1440"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 1440,
+    "path": "/trip",
+    "ok": true,
+    "detail": "1440/1440"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 1440,
+    "path": "/mailbox",
+    "ok": true,
+    "detail": "1440/1440"
+  },
+  {
+    "kind": "overflow",
+    "viewport": 1440,
+    "path": "/journal",
+    "ok": true,
+    "detail": "1440/1440"
+  },
+  {
+    "kind": "reduced-motion",
+    "ok": true,
+    "detail": "[{\"t\":\"跳到主要内容\",\"tr\":\"0s\",\"an\":\"0s\"},{\"t\":\"看山出门\",\"tr\":\"0s\",\"an\":\"0s\"},{\"t\":\"档案\",\"tr\":\"0s\",\"an\":\"0s\"},{\"t\":\"在家\",\"tr\":\"0s\",\"an\":\"0s\"}]"
+  },
+  {
+    "kind": "keyboard-focus",
+    "ok": true,
+    "detail": "11 次 Tab，无焦点样式异常 0；序列 跳到主要内容 > 看山出门 > 档案 > 查看旅途：在家 > 设置 > 聊聊 > 心愿 > 来信 > 手账 > 和看山聊聊 > 阳光刚好，先一起坐一会儿吧。"
+  },
+  {
+    "kind": "touch-targets",
+    "ok": false,
+    "detail": "[{\"t\":\"看山出门\",\"w\":104,\"h\":31},{\"t\":\"查看旅途：在家\",\"w\":22,\"h\":15},{\"t\":\"阳光刚好，先一起坐一会儿\",\"w\":168,\"h\":17}]"
+  }
+]

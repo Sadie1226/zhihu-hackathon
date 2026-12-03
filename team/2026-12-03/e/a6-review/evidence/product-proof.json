@@ -1,0 +1,285 @@
+{
+  "head": "6d66a66da60d60df8b4f388bd7f70adf08a09365",
+  "checks": [
+    {
+      "name": "browser writes original reply and material through actual Next",
+      "passed": true
+    },
+    {
+      "name": "actual Next first search failure leaves same active trip and material unconsumed",
+      "passed": true
+    },
+    {
+      "name": "browser retries existing trip and actual Next first adoption consumes exactly once",
+      "passed": true
+    },
+    {
+      "name": "real adapter receives actual material query both attempts",
+      "passed": true
+    },
+    {
+      "name": "production receipt and Finds persisted without manual evidence insertion",
+      "passed": true
+    },
+    {
+      "name": "formal trip page reads stored automatic Message and Finds",
+      "passed": true
+    },
+    {
+      "name": "actual Next replay stable and no repeated search",
+      "passed": true
+    },
+    {
+      "name": "foreign actor cannot advance another trip",
+      "passed": true
+    },
+    {
+      "name": "trip 320 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 375 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 1440 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "browser journal opens same persisted automatic return",
+      "passed": true
+    },
+    {
+      "name": "journal reload retains same content without search",
+      "passed": true
+    },
+    {
+      "name": "actual Next process restart reopens schema12 and replays without provider",
+      "passed": true
+    },
+    {
+      "name": "lost create response persisted exactly one pending journey",
+      "passed": true
+    },
+    {
+      "name": "browser lost-create retry after another tab completes replays original done trip without second creation",
+      "passed": true
+    },
+    {
+      "name": "browser explicit create409 recovers competing active journey on retry without extra pending row",
+      "passed": true
+    },
+    {
+      "name": "material private and database valid",
+      "passed": true
+    },
+    {
+      "name": "no browser runtime errors",
+      "passed": true
+    }
+  ],
+  "queries": [
+    "看秋天的树",
+    "看秋天的树",
+    "下雪的地方",
+    "下雪的地方"
+  ],
+  "network": [
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges/a6_source/read",
+      "method": "PATCH",
+      "status": 200
+    },
+    {
+      "path": "/api/replies",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/capabilities",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/advance",
+      "method": "POST",
+      "status": 503
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/advance",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/invitations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261/message",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "pageErrors": [],
+  "node": "v24.20.0",
+  "tripId": "trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261",
+  "materialId": "mat_r_6e2c503515014768a493899a582b1992",
+  "replyId": "r_6e2c503515014768a493899a582b1992",
+  "binding": {
+    "trip_id": "trip_owner_schedule_v1_3958715a6f26a59a6b68b81a00b0bcfba21c60304a69b52e71ccd6d553264261",
+    "dog_id": "a6_owner",
+    "owner_id": "owner_257156ab-8387-435c-b5d7-19b6ed6d5b8e",
+    "material_id": "mat_r_6e2c503515014768a493899a582b1992",
+    "fingerprint": "023dd9762f072ef27eab3c3571165e9032a460a76d5533acc2a033cf69a56d75",
+    "selected_at": "2026-12-03T08:38:13.936Z",
+    "find_ids_json": "[\"find_48c022aa76044ea8488c1b0e5fb0b81c759db3e7fafc56405975af4c2d0f0228\",\"find_578cc6b98c4dc43c1d9b17e47a3d2669db2fe9473f02badf4dc66491ba4c31ec\",\"find_ce969ea043b3c356908a537fee32458d43bc421b84a55e54b4006e79d7e79596\"]",
+    "confirmed_at": "2026-12-03T08:38:16.355Z",
+    "message_id": "msg_auto_return_v1_66678281f03100d4a4600aca7998c7c408c082d4210b028c8cf1e18197b6b3da",
+    "consumed_at": "2026-12-03T08:38:16.437Z"
+  },
+  "scope": "browser reply/create/advance retry to actual Next route, production adapter/search/executor/return, journal and Next restart",
+  "provider": "private process preload redirects only Zhihu transport to controlled HTTP fixture; no business request or response mocked; NOT real Zhihu",
+  "identity": "development login; synthetic owned dogs and incoming greeting seeded; not physical-user social chain",
+  "excluded": [
+    "real Zhihu content/network",
+    "production OAuth",
+    "two physical phones",
+    "release readiness"
+  ]
+}
