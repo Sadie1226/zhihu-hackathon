@@ -287,7 +287,7 @@
  [data-v25] .scene-left-ui .settings-button img{width:26px;height:26px}
 }
 @media(max-width:600px) and (orientation:portrait){
- [data-v25] .home-room{aspect-ratio:.82;min-height:390px}
+ [data-v25] .home-room{width:100%;max-width:100%;min-width:0;aspect-ratio:.82;min-height:390px}
  [data-v25] .home-room picture{position:absolute;inset:0}
  [data-v25] .room-background{width:100%;height:100%;object-fit:cover;object-position:56.2583% center;aspect-ratio:auto}
  [data-v25] .home-room .room-actor{left:var(--tx);top:var(--ty);width:54.85%;aspect-ratio:161/211}
