@@ -69,7 +69,10 @@ function loadModule(file, overrides = {}) {
 
 const response = loadModule(resolve(root, 'components/app-shell/response.ts'))
 const context = loadModule(resolve(root, 'components/app-shell/context.ts'), { react })
-const flowModule = loadModule(resolve(root, 'components/app-shell/trip-action-flow.ts'))
+// A6D_FLOW 允许把流程模块换成另一版源码：用来做「这条用例是否真的只吃这一处修补」的验证。
+const flowModule = loadModule(process.env.A6D_FLOW
+  ? resolve(root, process.env.A6D_FLOW)
+  : resolve(root, 'components/app-shell/trip-action-flow.ts'))
 
 /** 与产品 shell.tsx 的 api 同形：同 fetch 选项、同错误类型。 */
 async function api(url, body, method = 'POST', signal) {
@@ -110,7 +113,9 @@ export async function mountTripActions({ dogId, routes, shell }) {
     if (path.includes('/trips?limit=')) { calls.list++; return reply({ trips: routes.trips() }) }
     if (path.endsWith('/trips')) {
       calls.create++
-      return reply({ trip: routes.create({ signal }) })
+      // 请求体里带着客户端幂等键：键稳定性必须能从这里观测，不能只数 create 次数。
+      const body = init.body ? JSON.parse(String(init.body)) : undefined
+      return reply({ trip: routes.create({ signal, requestId: body?.requestId, trigger: body?.trigger }) })
     }
     if (path.endsWith('/advance')) {
       const id = decodeURIComponent(path.split('/').at(-2))
