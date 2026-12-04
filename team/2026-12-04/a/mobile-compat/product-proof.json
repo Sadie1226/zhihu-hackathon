@@ -1,0 +1,348 @@
+{
+  "head": "890d82b2e34f97395897a4c41c430b596c61b3d3",
+  "checks": [
+    {
+      "name": "real LAN HTTP lacks randomUUID but retains secure random bytes",
+      "passed": true
+    },
+    {
+      "name": "browser writes original reply and material through actual Next",
+      "passed": true
+    },
+    {
+      "name": "actual Next first search failure leaves same active trip and material unconsumed",
+      "passed": true
+    },
+    {
+      "name": "browser retries existing trip and actual Next first adoption consumes exactly once",
+      "passed": true
+    },
+    {
+      "name": "real adapter receives actual material query both attempts",
+      "passed": true
+    },
+    {
+      "name": "production receipt and Finds persisted without manual evidence insertion",
+      "passed": true
+    },
+    {
+      "name": "formal trip page reads stored automatic Message and Finds",
+      "passed": true
+    },
+    {
+      "name": "actual Next replay stable and no repeated search",
+      "passed": true
+    },
+    {
+      "name": "foreign actor cannot advance another trip",
+      "passed": true
+    },
+    {
+      "name": "trip 320 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 375 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 1440 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "browser journal opens same persisted automatic return",
+      "passed": true
+    },
+    {
+      "name": "journal reload retains same content without search",
+      "passed": true
+    },
+    {
+      "name": "actual Next process restart reopens schema12 and replays without provider",
+      "passed": true
+    },
+    {
+      "name": "lost create response persisted exactly one pending journey",
+      "passed": true
+    },
+    {
+      "name": "browser lost-create retry after another tab completes replays original done trip without second creation",
+      "passed": true
+    },
+    {
+      "name": "fallback create key survives actual lost HTTP response with identical UUIDv4 on retry",
+      "passed": true
+    },
+    {
+      "name": "browser explicit create409 recovers competing active journey on retry without extra pending row",
+      "passed": true
+    },
+    {
+      "name": "home 320x812 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 320x812 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "320 portrait all existing home controls visible and hit-testable",
+      "passed": true
+    },
+    {
+      "name": "320 profile opens from existing home control",
+      "passed": true
+    },
+    {
+      "name": "320 settings opens from existing home control",
+      "passed": true
+    },
+    {
+      "name": "home 375x812 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 375x812 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "home 1440x900 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 1440x900 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "home 812x375 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 812x375 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "no random source shows Chinese failure with zero trip and Message rows",
+      "passed": true
+    },
+    {
+      "name": "material private and database valid",
+      "passed": true
+    },
+    {
+      "name": "no browser runtime errors",
+      "passed": true
+    }
+  ],
+  "queries": [
+    "看秋天的树",
+    "看秋天的树",
+    "下雪的地方",
+    "下雪的地方"
+  ],
+  "network": [
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges/a6_source/read",
+      "method": "PATCH",
+      "status": 200
+    },
+    {
+      "path": "/api/replies",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges/a6_source/reply",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/capabilities",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/advance",
+      "method": "POST",
+      "status": 503
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/advance",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/invitations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b/message",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "pageErrors": [],
+  "node": "v24.11.1",
+  "tripId": "trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b",
+  "materialId": "mat_r_9af0e4e8383845b8868c1c39dc6e28f2",
+  "replyId": "r_9af0e4e8383845b8868c1c39dc6e28f2",
+  "binding": {
+    "trip_id": "trip_owner_schedule_v1_5bd95174d5747d48b57cb54fa30d5fbe9f3966b7e5852e37c92a401217e4be3b",
+    "dog_id": "a6_owner",
+    "owner_id": "owner_faacffbe-0064-4c83-ace1-1cca35871210",
+    "material_id": "mat_r_9af0e4e8383845b8868c1c39dc6e28f2",
+    "fingerprint": "cf53d3c9eedf4fef24e5de5eb738541f5124e2913fc547447e811e11bb5eff43",
+    "selected_at": "2026-12-04T02:05:47.343Z",
+    "find_ids_json": "[\"find_2048069004d93f5e05c1c11c7990becf3db1596c049a4526dcbcabf5a42f8793\",\"find_2abcefc5be7977008dabe4d1b7ff59d817a78435ceea5a32242bf2ad5b29ad7a\",\"find_ec8ed48425b7977d417a39402c0363234015f40aa486d42caeca4eca30d4264c\"]",
+    "confirmed_at": "2026-12-04T02:05:47.765Z",
+    "message_id": "msg_auto_return_v1_02a2114392a184c00734bcedd0327d1eb5e6bd6a73c9d3abfe3487c9c058e82f",
+    "consumed_at": "2026-12-04T02:05:47.781Z"
+  },
+  "scope": "browser reply/create/advance retry to actual Next route, production adapter/search/executor/return, journal and Next restart",
+  "provider": "private process preload redirects only Zhihu transport to controlled HTTP fixture; no business request or response mocked; NOT real Zhihu",
+  "identity": "development login; synthetic owned dogs and incoming greeting seeded; not physical-user social chain",
+  "excluded": [
+    "real Zhihu content/network",
+    "production OAuth",
+    "physical WeChat/Safari/QQ/Chrome and HTTPS phone checks",
+    "human visual approval",
+    "two physical phones",
+    "release readiness"
+  ]
+}
