@@ -432,14 +432,13 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
               const groupStart = index === 0 || pending !== (visibleLetters[index - 1].exchange.deliveredAt === null)
               return <div key={entry.exchange.id}>
                 {groupStart && <h2 className={s.groupHeading}>{pending ? '在路上' : inbound ? '收到的信' : '寄出的信'}</h2>}
-                <article className={`${s.card} ${s.letterCard} ${fresh ? s.freshCard : ''}`}>
-                <img className={s.mailIcon} src="/assets/a5-v25/home/mail.png" alt="" width="48" height="38" />
+                <article className={`${s.card} ${sealed ? s.sealedCard : s.letterCard} ${fresh ? s.freshCard : ''}`}>
+                {!sealed && <img className={s.mailIcon} src="/assets/a5-v25/home/mail.png" alt="" width="48" height="38" />}
                 <p className={s.muted}>{inbound ? '收到' : '寄出'} · {peerLabel(entry.exchange)}</p>
-                <div className={s.cardHead}>
+                {sealed ? <InTransitLetter sentAt={entry.exchange.createdAt} /> : <div className={s.cardHead}>
                   <h2>{letterTitle(entry.exchange, dogId)}</h2>
                   <span className={`${s.status} ${fresh ? s.freshStatus : ''}`}>{fresh && <span aria-hidden="true">● </span>}{journalLetterState(entry)}</span>
-                </div>
-                {sealed && <InTransitLetter sentAt={entry.exchange.createdAt} />}
+                </div>}
                 {!inbound && body !== null && <p className={s.text}>{body || '这份心意没有附言。'}</p>}
                 {!inbound && <p className={s.muted}>{entry.exchange.deliveredAt ? '已经送达。不必等对方马上回应。' : '已交给伙伴，尚未送达。'}</p>}
                 {inbound && !sealed && <button onClick={() => void openLetter(entry)}>拆开看看</button>}
