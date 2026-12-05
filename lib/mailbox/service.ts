@@ -1,5 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Exchange, ExchangeKind, ExchangePayload, ExchangesResponse, ProvenanceFields } from '../../contracts/types.ts'
+import { resolveAuthContext } from '../auth/session.ts'
+import type { AuthContext } from '../auth/session.ts'
+import { blockedPair, closeoutDatabase } from '../closeout/access.ts'
 import { TripError } from '../trips/service.ts'
 
 export type InboxFilter = 'onTheWay' | 'arrived' | 'all'
@@ -42,7 +45,7 @@ function provenance(payload: Record<string, unknown>): ProvenanceFields {
   return fields
 }
 
-function decodePayload(kind: ExchangeKind, json: string): ExchangePayload {
+export function decodeMailboxPayload(kind: ExchangeKind, json: string): ExchangePayload {
   const value: unknown = JSON.parse(json)
   if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidPayload()
   const payload = value as Record<string, unknown>
@@ -63,7 +66,7 @@ function decodePayload(kind: ExchangeKind, json: string): ExchangePayload {
 }
 
 function toExchange(row: StoredExchange): Exchange {
-  return { ...row, payload: decodePayload(row.kind, row.payload) }
+  return { ...row, payload: decodeMailboxPayload(row.kind, row.payload) }
 }
 
 const inboxStatus = {
@@ -116,20 +119,32 @@ export function isWaitingForReply(exchange: Exchange): boolean {
 }
 
 /** Called after E opens a single delivered exchange. The lock covers authorization and the returned row. */
-export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string): Exchange {
+export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string,
+  authorization?: { request: Request; auth: AuthContext }): Exchange {
   db.exec('BEGIN IMMEDIATE')
   try {
+    // HTTP supplies its original Request and initial identity. Recheck only after
+    // acquiring this write lock: body parsing and lock waits may outlive a session.
+    // The optional scope keeps the trusted in-process legacy API compatible.
+    if (authorization) {
+      const current = resolveAuthContext(authorization.request, db)
+      const initial = authorization.auth
+      if (!current || current.ownerId !== initial.ownerId || current.ownerId !== sessionId ||
+          current.tokenHash !== initial.tokenHash || current.namespace !== initial.namespace) return missing()
+    }
     const select = db.prepare(`SELECT ${columns} FROM exchange e JOIN dog d ON d.id = e.to_dog
-      WHERE e.id = ? AND d.session_id = ?`)
-    const row = select.get(id, sessionId) as StoredExchange | undefined
+      WHERE e.id = ? AND d.session_id = ?${authorization ? ' AND d.owner_id = ?' : ''}`)
+    const args = authorization ? [id, sessionId, authorization.auth.ownerId] : [id, sessionId]
+    const row = select.get(...args) as StoredExchange | undefined
     if (!row) return missing()
+    if (closeoutDatabase(db) && blockedPair(db, row.fromDog, row.toDog)) return missing()
     if (row.deliveredAt === null) throw new TripError('CONFLICT', '这封来信还在路上')
 
     if (row.readAt === null) {
       db.prepare(`UPDATE exchange SET read_at = ?
         WHERE id = ? AND read_at IS NULL AND delivered_at IS NOT NULL`).run(new Date().toISOString(), id)
     }
-    const exchange = toExchange(row.readAt === null ? select.get(id, sessionId) as StoredExchange : row)
+    const exchange = toExchange(row.readAt === null ? select.get(...args) as StoredExchange : row)
     db.exec('COMMIT')
     return exchange
   } catch (error) {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type CSSProperties } from 'react'
-import type { Exchange } from '@/contracts/types'
+import type { MailboxExchange as Exchange } from '@/contracts/closeout'
 import { canOpen, letterState, letterTitle } from './mailbox-model'
 import s from './mailbox-fan.module.css'
 

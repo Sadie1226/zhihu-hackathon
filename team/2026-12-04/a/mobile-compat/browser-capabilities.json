@@ -1,0 +1,9 @@
+{
+  "base": "http://172.20.10.4:52515",
+  "features": {
+    "secure": false,
+    "uuid": "undefined",
+    "random": "function"
+  },
+  "scope": "desktop Chrome at non-localhost LAN HTTP, not a physical phone"
+}

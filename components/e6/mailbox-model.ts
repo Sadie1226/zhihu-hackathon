@@ -1,6 +1,7 @@
-import type { Exchange } from '../../contracts/types.ts'
+import { sealedExchange, type MailboxExchange as Exchange } from '../../contracts/closeout.ts'
 
 export function letterState(item: Exchange): string {
+  if (sealedExchange(item)) return '在路上'
   if (!item.deliveredAt) return '在路上'
   if (item.repliedAt) return '已回应'
   return item.readAt ? '安静地留着' : '新到'
@@ -8,11 +9,11 @@ export function letterState(item: Exchange): string {
 
 /** An incoming parcel cannot reveal its contents until the server has delivered it. */
 export function canOpen(item: Exchange, dogId: string): boolean {
-  return item.toDog === dogId && item.deliveredAt !== null
+  return !sealedExchange(item) && item.toDog === dogId && item.deliveredAt !== null
 }
 
 export function letterTitle(item: Exchange, dogId: string): string {
-  if (item.toDog === dogId && !item.deliveredAt) return '有一份东西还在路上'
+  if (sealedExchange(item) || (item.toDog === dogId && !item.deliveredAt)) return '有一份东西还在路上'
   switch (item.payload.kind) {
     case 'gift': return item.payload.giftName
     case 'find': return item.payload.findTitle

@@ -204,10 +204,27 @@ owner 优先 collection；同来源按 created_at 的实际时间倒序、id 升
 
 ### 3. 出行（c 实现）
 
+**12/05 用户视觉确认补充：** 等待页图片与居中数字倒计时共用一框，说明框置后；
+覆盖早期“无倒计时”的页面方向。`GET /api/trips/:id/timing` 仅当前owner可读，no-store，
+返回 `{tripId,status,serverNow,returnDueAt,remainingSeconds}`，不写任何事实。归来门禁与
+显示共用 `max(持久任务return_due_at,实际started_at+30分钟)`，剩余秒数向上取整且不低于0。
+前端以服务端时间差与单调时间逐秒递减，前台每30秒、切回页面时重同步；到0仍running
+时只显示处理中，不据此写done或泄露发现。正式归来仍由服务器确认。
+
+**12/05 当前正式候选覆盖：** `autonomy-v13` 的创建接受
+`{trigger:'auto',requestId:UUIDv4}`，同一事务创建、开始并登记持久任务，返回
+`{trip:Trip}` 且 `status=running`；原 UUID 重试回放原趟。每日按上海自然日最多5次、
+不再有最小出发间隔、同狗仅一趟活动旅途。`POST /api/trips/:id/advance {}` 在30分钟
+未到时只返回原 running/phase=waiting，未归来发现与正文不可读；公共 finish 不接受
+直接 done，failed/timeout 响应也不暴露提前准备的发现。到期后仍走原可信归来事务。
+`GET/POST /api/trips/plan` 读取/设置 `{enabled:boolean}`，自主时刻固定上海08:00/18:00，
+退出前台不关闭计划。`POST /api/trips/:id/early-return {}` 只在显式隔离开发权限下可用，
+生产404。完整运行/迁移/配对恢复见 `deploy/AUTONOMY-V13.md`。下方 C4 旧响应为历史兼容说明。
+
 ```
 POST /api/dogs/:id/trips
 入： { trigger: TripTrigger }       出：{ trip: Trip }         ← status=pending, seq 自动 +1
-错： CONFLICT（上海当日已出发两次、上次还没结束或入参不合法）、NOT_FOUND（狗不存在或不属于当前 session）
+错： CONFLICT（上海当日已出发五次、上次还没结束或入参不合法）、NOT_FOUND（狗不存在或不属于当前 session）
 ```
 
 ```
@@ -216,7 +233,7 @@ POST /api/trips/:id/start    入：{ }   出：{ trip: Trip, delivered: Exchange
 
 **C4 在同一事务内绑定快照、开始出发并投递。**
 
-1. 检查归属、状态、配额和间隔，使用固定事件事实派生新快照，将该版本写入 `trip_snapshot`。
+1. 检查归属、状态和当日配额，使用固定事件事实派生新快照，将该版本写入 `trip_snapshot`。
 2. 把 `status` 改成 `running`，写 `started_at`。
 3. 由既有投递器将本次到期的 exchange 逐条标为送达。
 
@@ -237,8 +254,8 @@ GET  /api/dogs/:id/trips?limit=10    出：{ trips: Trip[] }
 - `GET /api/trips/:id` 出参为 `{ trip: Trip }`，列表默认 `limit=10`，允许 1–100 整数，按 `seq DESC` 返回；空集合 `{ trips: [] }`。
 - 五个路由全部验证服务端会话与 owner 归属；缺少有效 Cookie、跨 owner、记录不存在均 HTTP 404 / `NOT_FOUND`。所有响应 `Cache-Control: no-store`，读取不触发状态更新或投递。
 - POST 接受 JSON 对象：创建只有 `trigger`，开始为 `{}`，结束只有 `status`。不接收 `session_id`、seq 或时间戳；不允许跨来源 POST。参数/状态/额度冲突均 HTTP 409 / `CONFLICT`；数据库不可用返回脱敏 HTTP 503 / `NETWORK`。成功 HTTP 200。
-- A 裁定：UTC 存储；自然日按上海固定 +8 小时切分，仅统计 `started_at IS NOT NULL`，`date(started_at, '+8 hours')` 为归属日。pending 不扣次数，failed/timeout 已出发则计数，跨午夜结束仍归出发日。每日上限 2；沿用 `TRIP_MIN_GAP_HOURS=6`，出发时检查间隔。
-- 创建在 `BEGIN IMMEDIATE` 内检查所有权、单个活跃任务和当日额度，分配 `MAX(seq)+1` 并插入。出发在同类事务内重新检查额度及间隔。派生、绑定、出发和投递中任一步失败都会整体回滚。派生所需历史缺少固定事实时返回 HTTP 409 / `CONFLICT`，并保留 pending。
+- A 裁定（12/05覆盖）：UTC 存储；自然日按上海固定 +8 小时切分，仅统计 `started_at IS NOT NULL`，`date(started_at, '+8 hours')` 为归属日。pending 不扣次数，failed/timeout 已出发则计数，跨午夜结束仍归出发日。每日上限5；取消最小出发间隔，同狗仍仅一趟活动旅途。autonomy-v13正常旅途从实际started_at至少等待30分钟；08:00/18:00上海时间自主计划与手动共享额度，错过班次不集中补跑。
+- 创建在 `BEGIN IMMEDIATE` 内检查所有权、单个活跃任务和当日额度，分配 `MAX(seq)+1` 并插入。出发在同类事务内重新检查额度。派生、绑定、出发和投递中任一步失败都会整体回滚。旧两步接口派生历史缺少固定事实时返回 HTTP409并保留pending；v13合并创建/开始/任务登记整体回滚，不留孤儿。
 - 重复 start：running 返回原 trip 和 `delivered: []`，不改 started_at、不再投递；终态不能重新开始。只有 running 可进入终态；重复相同终态返回既有数据且不改 ended_at，其他终态切换返回 CONFLICT。
 - finish 只读已有 finds（包含 assetPath），B 未接入前 `message: null`，不伪造发现；不写 replied_at 或 read_at。
 - `timeout` 可显式结束；自动超时毫秒数未获裁定，不设置默认值。服务端执行器可传 `timeoutIfDue(id, sessionId, timeoutMs)`，未传即禁用；C4 不启动调度器，不在 GET 中隐式结束任务。
@@ -568,9 +585,13 @@ POST /api/gen/image
 
 ---
 
-### 11. 日常交流（`POST /api/chat`，待 B 实现）
+### 11. 日常交流（主人文字保存与读取，不接模型）
 
-请求和成功体分别使用 `ChatRequest` 和 `ChatResponse`。B 的本机示例通道继续独立运行，正式发送由 A 审合契约后接入。
+12/05用户明确不接入AI模型。当前通道只保存、私有读取主人的文字，不调用模型、生成回复或自动写心愿。
+`POST /api/chat` 请求和成功体分别使用 `ChatRequest` 和 `ChatResponse`。
+`GET /api/chat?dogId=:id[&before=:messageId]` 返回 `{messages:[{id,dogId,text,createdAt}],nextBefore}`，
+每页最新40条、页内时间正序，before游标须属于同owner/狗。没有reply或modelConfigured字段。
+原候选`POST /api/chat/reply`固定404，不读取正文、数据库或调用网络；既有回复表/记录仅保留兼容，不返回或渲染。
 
 ```json
 {
@@ -838,3 +859,20 @@ fixtures/exchange.json 保留原 4 条历史 exchanges，另有显式 provenance
 迁移不自动导入事件。`contracts/fixtures/event.json` 只有显式 `sourceMode:"fixture"` 元数据和空 `events` 数组，不代表 D 的生产事件池。
 
 D 使用明确的 12 列 INSERT/UPSERT，在服务端连接上启用 foreign_keys 后导入。当前 `d2c-events` 的 `1117-d2c-事件池三十条-v0.sql` 仍写 13 列：需由 D 从列清单及对应 VALUES 中去掉 created_at；其余 12 列业务数据不需要改写。C 不修改或覆盖该历史 SQL。
+
+
+## A-01 closeout candidate contract (2026-11-30, not a released route)
+
+This section freezes the next implementation input. Existing HTTP responses remain unchanged in this batch. Public types/examples: `contracts/closeout.ts` and `contracts/closeout-examples.ts`. D's real writer is still to be implemented; A owns future routes, read projections and wiring, E owns the existing-letter-detail menu/confirmation.
+
+- Planned `POST /api/dogs/:dogId/block`: JSON `{ exchangeId }` only, no query. The received arrived exchange derives the peer; no arbitrary peer/owner override. Response 200 `{ block: { dogId, partnerDogId, blocked: true, blockedAt } }`, including authenticated duplicate requests with the original timestamp. NOT_FOUND/404 for unavailable identity/source, CONFLICT/409 for malformed/incompatible input, NETWORK/503 retriable for storage failure. No unblock endpoint.
+- Real executable adapter: `createPartnerBlockHandler(service)` in `lib/social/block-http.ts`. D implements synchronous `blockPartner(db, { request, dogId, exchangeId })` in `lib/social/relations.ts`, matching `BlockPartnerService`. Prepare via `preparePartnerBlock` before a single BEGIN IMMEDIATE, then `authorizePartnerBlockInTransaction` before every write or duplicate receipt. Commit before returning; rollback on failure. Never call visible inbox readers for retry authorization.
+- Existing relations retain their original encounter fields and use existing block fields. Legitimate incoming exchanges without relations use the A-owned explicit schema11 `partner_block` deny receipt, not a fabricated encounter. Register only with `closeoutMigrations`; default bootstrap/connection/schema stay at 8. Versions9/10 are exact registered predecessors, not B3 code adoption. Public block UI/route must not open until the schema11 capability, all write guards and all read filters are integrated and independently verified. A-01 does not enable it.
+- Future `/api/dogs/:id/relations` returns `PartnerListResponse`: `{relations:[{relation:Relation,otherDog:PublicDogSummary,snapshot:null}]}` for currently visible real relations. Existing envelope and empty-array semantics remain; no private Reply, owner identity, body or asset path enters PublicDogSummary. A-03 implements this fixed shape and upgrades consumers together.
+- Future private Reply reads: `GET /api/exchanges/:id/reply` for authenticated arrived exchange participants; `GET /api/invitations/:id/reply` only for that dog's owner. Body `{ source: {kind,id}, reply: Reply|null }`, unchanged raw Reply identity/time. Third parties, revoked sessions and blocked exchange participants are denied. These new GET routes are A-owned; do not edit B's current POST writer.
+- Future mailbox DTO uses `visibility: sealed|arrived|own-outgoing`. Sealed incoming rows contain exchange metadata only, never payload/title/text/URL/photo. Own outgoing remains visible to its sender until current partner blocking hides that pair. A-03 upgrades runtime serializers and all consumers together; the old Exchange type/decoder is not silently changed here.
+- Future latest Message uses current visibility projection: a hidden latest message is `message:null` with hidden reason, never a fallback to an older message. Historical rows remain unchanged.
+- Photos: A-04 derives authorization from file -> Reply/exchange/invitation -> current participants, arrival, session and pair block. The filename owner hash is not a sharing authorization. Future source-bound URLs are projected without rewriting old photo_url. Source-bound photo endpoints are `GET /api/replies/:replyId/photo` and `GET /api/exchanges/:exchangeId/photo`, no caller owner override. Old bare upload URLs deny submitted/bound files; upgraded DTOs point to the source-bound endpoint. Files with multiple source bindings cannot use an arbitrary allowed source to authorize a bare link. Unreferenced drafts allow current uploader preview only. Cached/downloaded copies cannot be recalled. Actual photo route changes remain A-04, and privacy final acceptance includes them.
+- Unread total scope is all currently visible incoming arrived unread exchanges, not only the current page. Cursor is stable trip seq (`beforeSeq`) with old limit compatibility. Inbox response is `CloseoutMailboxResponse` (`exchanges`, `unread:{unread,scope}`); trip pages use `CloseoutTripPageResponse` (`trips`, `nextBeforeSeq`). A-03/A-05 implement these fields and matching clients together before opening new readers.
+
+D implementation acceptance command, from the candidate root: `node scripts/a01/verify-d-service.mjs --implementation lib/social/relations.ts`. A missing implementation exits 2 deliberately; A-01's own `node --test tests/a01-block-contract.test.mjs` is not a substitute for a real D implementation or complete product acceptance.

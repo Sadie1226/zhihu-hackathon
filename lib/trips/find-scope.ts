@@ -1,5 +1,5 @@
-﻿import type { DatabaseSync } from 'node:sqlite'
-import { resolveAuthContext } from '../auth/session.ts'
+import type { DatabaseSync } from 'node:sqlite'
+import { resolveTripOwnerContext as resolveAuthContext } from './owner-context.ts'
 import { TripError } from './errors.ts'
 
 /** Pass the original request on HTTP paths. A string is a server-authorized owner ID. */
@@ -8,7 +8,7 @@ export type SeedFindScope = { dogId: string; tripId: string; intentId: string }
 
 export function readOwnerFindTrip(db: DatabaseSync, tripId: string, scope: OwnerFindScope) {
   const ownerId = typeof scope === 'string' ? scope
-    : scope instanceof Request ? resolveAuthContext(scope, db)?.ownerId : undefined
+    : scope instanceof Request ? resolveAuthContext(scope, db, tripId)?.ownerId : undefined
   const trip = ownerId && tripId && db.prepare(`
     SELECT t.status, t.dog_id AS dogId, t.started_at AS startedAt, d.blocked_topics AS blockedTopics,
       d.interest_categories AS interestCategories, w.text AS wishText, w.category AS wishCategory

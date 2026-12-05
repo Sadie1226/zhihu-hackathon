@@ -1,0 +1,171 @@
+{
+  "date": "2026-11-30",
+  "code": "5198bb8ef11e81dcab04039e1b2aa14274ed0f61",
+  "candidateBranch": "a-closeout-read-1130",
+  "defaultSchema": 8,
+  "isolatedDevelopmentSchema": 11,
+  "main": "833fbd91f916cce2dafbc1c3db3faacb57876535",
+  "node": "24.11.1",
+  "unitTests": {
+    "passed": 530,
+    "failed": 0
+  },
+  "typecheck": "passed",
+  "lint": "passed",
+  "webpackBuild": "passed",
+  "repositoryFiveGates": "passed",
+  "socialChecks": 207,
+  "liveChecks": [
+    {
+      "name": "uploader can preview unbound draft",
+      "passed": true
+    },
+    {
+      "name": "third owner cannot preview draft or guess bare link",
+      "passed": true
+    },
+    {
+      "name": "pending incoming DTO sealed with no payload/private marker",
+      "passed": true
+    },
+    {
+      "name": "unread is complete visible arrived incoming count",
+      "passed": true
+    },
+    {
+      "name": "sender retains own pending original body",
+      "passed": true
+    },
+    {
+      "name": "pending recipient cannot open source photo",
+      "passed": true
+    },
+    {
+      "name": "pending sender can read own outgoing photo",
+      "passed": true
+    },
+    {
+      "name": "real source participants read same Reply original identity/text/time",
+      "passed": true
+    },
+    {
+      "name": "third owner denied private Reply",
+      "passed": true
+    },
+    {
+      "name": "Reply source photo loads for both participants",
+      "passed": true
+    },
+    {
+      "name": "bound old bare URLs denied even to uploader",
+      "passed": true
+    },
+    {
+      "name": "third owner denied bound photo",
+      "passed": true
+    },
+    {
+      "name": "source-bound photo for another legitimate pair remains readable",
+      "passed": true
+    },
+    {
+      "name": "actual formal page reads original Reply and loads authenticated image",
+      "passed": true
+    },
+    {
+      "name": "formal detail 320 has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "formal detail 375 has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "formal detail 1440 has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "cancel keeps original formal letter",
+      "passed": true
+    },
+    {
+      "name": "real SQLite write failure leaves original letter and no block receipt",
+      "passed": true
+    },
+    {
+      "name": "real successful receipt closes formal detail and writes one compatibility block",
+      "passed": true
+    },
+    {
+      "name": "other session reopening stale read letter does not show old private body",
+      "passed": true
+    },
+    {
+      "name": "blocked arrived and pending letters disappear; other peer and unread preserved",
+      "passed": true
+    },
+    {
+      "name": "blocked pair outgoing hidden while other pair remains",
+      "passed": true
+    },
+    {
+      "name": "blocked direct access denied /api/exchanges/ex_f0099a4fd54cdf5fa66af4bb/reply",
+      "passed": true
+    },
+    {
+      "name": "blocked direct access denied /api/replies/r_a5c6b3058bbd415d9ac8c200a4f52dd2/photo",
+      "passed": true
+    },
+    {
+      "name": "blocked direct access denied /api/exchanges/ex_f0099a4fd54cdf5fa66af4bb/photo",
+      "passed": true
+    },
+    {
+      "name": "blocked direct access denied /api/exchanges/ex_583c7b5a5a56c35e215b6131/photo",
+      "passed": true
+    },
+    {
+      "name": "new reply and duplicate cannot bypass current block",
+      "passed": true
+    },
+    {
+      "name": "new send cannot bypass compatibility block",
+      "passed": true
+    },
+    {
+      "name": "other pair can still read same reused photo through its own source",
+      "passed": true
+    },
+    {
+      "name": "duplicate block keeps first stored receipt timestamp",
+      "passed": true
+    },
+    {
+      "name": "historical original text/times untouched by filtering/block",
+      "passed": true
+    },
+    {
+      "name": "journal formal page does not reveal blocked original text",
+      "passed": true
+    },
+    {
+      "name": "formal pages have no uncaught errors",
+      "passed": true
+    },
+    {
+      "name": "FK/integrity/schema11 and original assets valid",
+      "passed": true
+    }
+  ],
+  "devHarness": "Only HMR control messages stabilized: repeated sync/reload/serverComponentChanges suppressed; product HTTP/session/assets are unmocked. Next16 dev repeated sync hash changes otherwise reload active page.",
+  "identity": "HTTP development login; dogs under HTTP owner prepared directly; second same-owner session simulated explicitly",
+  "excluded": [
+    "physical phones",
+    "OAuth",
+    "B8 material consumption",
+    "51+ pagination",
+    "autonomous journey production"
+  ],
+  "next": "A-05 pagination, foreground refresh and accurate identity copy",
+  "B8": "B3 fixes pending; A4/D5/A6 remain gated"
+}

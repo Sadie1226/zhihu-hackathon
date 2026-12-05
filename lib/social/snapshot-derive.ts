@@ -48,6 +48,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
+import { readPartnerBlock } from './block-contract.ts'
 import type { InterestCategory, PersonalityTag } from '../../contracts/types.ts'
 import { validateSnapshot } from './snapshot.ts'
 import type { Snapshot } from './snapshot.ts'
@@ -294,7 +295,7 @@ const findsOf = (db: DatabaseSync, tripId: string) =>
 const pendingWaiting = (db: DatabaseSync, dogId: string) =>
   db
     .prepare(
-      `SELECT id, kind, created_at, delivered_at
+      `SELECT id, kind, created_at, delivered_at, to_dog
          FROM exchange
         WHERE from_dog = ?
           AND delivered_at IS NOT NULL
@@ -302,7 +303,7 @@ const pendingWaiting = (db: DatabaseSync, dogId: string) =>
           AND kind IN (${WAITING_KINDS.map(() => '?').join(',')})
         ORDER BY julianday(delivered_at), id`,
     )
-    .all(dogId, ...WAITING_KINDS) as {
+    .all(dogId, ...WAITING_KINDS).filter(row => !readPartnerBlock(db, dogId, String(row.to_dog))) as {
     id: string
     kind: WaitingKind
     created_at: string

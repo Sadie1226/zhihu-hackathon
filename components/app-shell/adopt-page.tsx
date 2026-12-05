@@ -83,6 +83,16 @@ export default function AdoptPage() {
   const [step, setStep] = useState<AdoptionStep>('auth')
   const [auth, setAuth] = useState<AuthState>('entry')
   const [profile, setProfile] = useState<ProfileView | null>(null)
+  const [oauthNotice, setOauthNotice] = useState('')
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('oauth')
+    if (result && result !== 'success') {
+      setOauthNotice(result === 'state_required'
+        ? '知乎回调缺少安全校验信息，本次未登录。请联系管理员确认平台回调支持。'
+        : '本次授权未完成或已失效，请重新使用知乎账号登录。')
+    }
+    if (result) window.history.replaceState(null, '', window.location.pathname)
+  }, [])
   const [draft, setDraft] = useState<AdoptionDraft>(emptyDraft)
   const [assembly, setAssembly] = useState<TspfAssembly>(wardrobeDefault)
   const [generation, setGeneration] = useState<GenerationView | null>(null)
@@ -220,6 +230,10 @@ export default function AdoptPage() {
     setAuth('reading')
     try {
       if (!session?.authenticated) {
+        if (session?.provider === 'zhihu') {
+          window.location.assign('/api/auth/zhihu/start')
+          return
+        }
         loggingIn.current = true
         setAuth('waiting')
         await api('/api/auth/development', {})
@@ -412,6 +426,7 @@ export default function AdoptPage() {
             {i > 0 && <br />}
             {sectionNames[key as keyof typeof sectionNames]}：
             {sectionStatus[value.status]}
+            {value.reason && `（${({ rate_limited: '平台暂时限制请求，请稍后重试', quota: '平台额度不足', network: '请求超时或网络异常', invalid_response: '接口响应格式异常', provider_error: '平台接口暂时异常' })[value.reason]}）`}
           </span>
         ))}
       </>
@@ -453,9 +468,9 @@ export default function AdoptPage() {
               auth === 'reading'
                 ? '账号身份已确认'
                 : auth === 'partial'
-                  ? '读取结果 · 模拟资料'
+                  ? profile?.source === 'zhihu' ? '读取结果 · 知乎授权资料' : '读取结果 · 模拟资料'
                   : auth === 'success'
-                    ? '测试账号 · 已进入'
+                    ? profile?.source === 'zhihu' ? '知乎账号 · 已确认' : '测试账号 · 已进入'
                     : auth === 'empty'
                       ? '没有内容 ≠ 读取失败'
                       : auth === 'waiting'
@@ -487,7 +502,7 @@ export default function AdoptPage() {
               button(
                 session?.provider === 'unavailable'
                   ? '知乎登录尚未开放'
-                  : '以测试身份开始 →',
+                  : session?.provider === 'zhihu' ? session.authenticated ? '读取知乎资料 →' : '使用知乎账号登录 →' : '以测试身份开始 →',
                 () => {
                   void readProfile()
                 },
@@ -515,18 +530,22 @@ export default function AdoptPage() {
                 ? actions(button('资料读取中…', () => {}, false, true))
                 : actions(
                     button(
-                      '重新读取 →',
+                      session?.provider === 'zhihu' ? '重新授权知乎账号 →' : '重新读取 →',
                       () => {
-                        void readProfile()
+                        if (session?.provider === 'zhihu') window.location.assign('/api/auth/zhihu/start')
+                        else void readProfile()
                       },
                       true,
                       busy,
                     ),
                   )}
         <p className="fine">
+          {auth === 'partial' && session?.provider === 'zhihu' && '已读成功的资料会保留，重试仅补读失败项；也可仅用已读资料继续。'}
           {session?.provider === 'unavailable'
-            ? '真实知乎登录将在取得凭证后开放。'
-            : '当前为测试身份，资料为模拟内容；授权只提供性格参考，不替你选择它的名字和外观。'}
+            ? '知乎登录暂未开放，请稍后再来。'
+            : session?.provider === 'zhihu'
+              ? '授权资料提供性格参考；名字、兴趣、性格倾向和穿搭仍由你决定。'
+              : '当前为测试身份，资料为模拟内容；授权只提供性格参考，不替你选择它的名字和外观。'}
         </p>
         {error && (
           <p role="alert">
@@ -829,7 +848,8 @@ export default function AdoptPage() {
                     <p>
                       {draft.tendencies[dimension] !== 0
                         ? '参考了你手动选择的倾向。'
-                        : '这一维参考了模拟资料，未进行真实知乎分析。'}
+                        : generation?.source === 'zhihu' ? '这一维由规则补齐，尚未进行语义分析。'
+                          : '这一维参考了模拟资料，未进行真实知乎分析。'}
                     </p>
                   </article>
                 )
@@ -839,7 +859,7 @@ export default function AdoptPage() {
               你的手动倾向优先；三个词来自不同维度，外观仍由你自由挑选。
             </Stationery>
             <p className="fine">
-              模拟资料生成 · 未读取真实知乎数据
+              {generation?.source === 'zhihu' ? '知乎授权资料版本与手动倾向生成 · 未进行内容语义分析' : '模拟资料生成 · 未读取真实知乎数据'}
               {failures?.length ? ' · 资料读取失败的部分未作为空数据使用' : ''}
             </p>
             {actions(
@@ -1009,7 +1029,8 @@ export default function AdoptPage() {
             ? '正在确认保存结果。'
             : failed
               ? '尚未确认创建结果，重试会保留本次创建标识。'
-              : '已保存到当前测试身份；真实知乎账号需要重新领养。'}
+              : session?.provider === 'zhihu' ? '已保存到当前知乎账号，重新登录后仍可回到小屋。'
+                : '已保存到当前测试身份；真实知乎账号需要重新领养。'}
         </p>
       </>
     )
@@ -1022,7 +1043,7 @@ export default function AdoptPage() {
           assembly={assembly}
           variant={variant}
         />
-        <section id="paper">{body}</section>
+        <section id="paper">{oauthNotice && <p role="alert" className="notice error">{oauthNotice}</p>}{body}</section>
       </main>
     </Frame>
   )

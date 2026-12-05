@@ -1,5 +1,6 @@
 'use client'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { HomeOpenings, type OpeningKind } from '@/components/e10/home-openings'
 import { tripCaption } from '@/lib/adoption/view'
@@ -11,8 +12,10 @@ import {
   cssVars,
 } from '@/components/v25/presentation'
 import { useCurrentTrip } from './use-trip'
+import { TripActions } from './trip-actions'
 
 function Home() {
+  const router = useRouter()
   const { session, openPanel, features, bindings, reducedMotion } = useAppShell()
   const [openingKind, setOpeningKind] = useState<OpeningKind | null>(null)
   const dog = session!.dog!
@@ -142,7 +145,7 @@ function Home() {
             <picture>
               <source
                 media="(max-width:600px) and (orientation:portrait)"
-                srcSet={`${A}home/room-tall.png`}
+                srcSet={`${A}home/room-portrait-4x5.png`}
               />
               <img
                 className="room-background"
@@ -174,6 +177,8 @@ function Home() {
               <Link href="/trip">{caption}</Link>
             </div>
           </div>
+          <TripActions key={`${dog.id}:${session?.draftScope ?? ''}`} dogId={dog.id} trip={trip}
+            disabled={loading || !!error} onChanged={retry} placement="home" onDepart={() => router.push('/trip')} />
           {error && (
             <p role="alert">
               {error} <button onClick={retry}>重新读取</button>

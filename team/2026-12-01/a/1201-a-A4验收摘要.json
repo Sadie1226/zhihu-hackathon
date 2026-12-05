@@ -1,0 +1,114 @@
+{
+  "code": "a4117aebf702c13cb9b8153eb12ebf0dbd7a34f4",
+  "baseline": "603574602cc91ffeb0ec7812d487253bba5285e1",
+  "node": "24.11.1",
+  "schema": "explicit12 only A4 flag; default8/explicit10/11 unchanged",
+  "tests": {
+    "passed": 622,
+    "failed": 0
+  },
+  "special": {
+    "binding": 12,
+    "execution": 14,
+    "mode": 1
+  },
+  "typecheck": "passed",
+  "lint": "passed",
+  "build": "passed",
+  "fiveGates": "passed",
+  "social": 207,
+  "independentReview": "no unresolved P1/P2;26+2 strict priority probes passed",
+  "live": {
+    "head": "a4117aebf702c13cb9b8153eb12ebf0dbd7a34f4",
+    "results": [
+      {
+        "name": "actual Next POST creates persisted reply and private material",
+        "passed": true
+      },
+      {
+        "name": "advance HTTP third owner denied before provider",
+        "passed": true
+      },
+      {
+        "name": "advance refuses client-injected material choices",
+        "passed": true
+      },
+      {
+        "name": "controlled HTTP provider gets exact persisted derived reply query",
+        "passed": true
+      },
+      {
+        "name": "actual executor confirms three verified finds then done/message/material consumption atomically",
+        "passed": true
+      },
+      {
+        "name": "same HTTP replay makes no provider call and preserves first consumption",
+        "passed": true
+      },
+      {
+        "name": "real Next persisted read endpoints return adopted result/history",
+        "passed": true
+      },
+      {
+        "name": "reply source identity remains unchanged after adoption",
+        "passed": true
+      },
+      {
+        "name": "real Next advance route rejects foreign actor",
+        "passed": true
+      },
+      {
+        "name": "real Next advance dispatch replays saved return without external provider",
+        "passed": true
+      },
+      {
+        "name": "independent Node process reopens schema12 and replays same done consumption with zero search",
+        "passed": true
+      },
+      {
+        "name": "formal journal opens stored finds and automatic return from material trip",
+        "passed": true
+      },
+      {
+        "name": "adopted journal 320 no overflow",
+        "passed": true
+      },
+      {
+        "name": "adopted journal 375 no overflow",
+        "passed": true
+      },
+      {
+        "name": "adopted journal 1440 no overflow",
+        "passed": true
+      },
+      {
+        "name": "reload finds the same persisted automatic return and no regeneration",
+        "passed": true
+      },
+      {
+        "name": "private binding never enters public departure snapshot",
+        "passed": true
+      },
+      {
+        "name": "original reply history intact and database integrity valid",
+        "passed": true
+      }
+    ],
+    "scope": "actual Next login/reply/trip/read/browser + HTTP advance using same production factory with trusted controlled provider; Next actual advance dispatch replay verified",
+    "provider": "controlled local HTTP protocol server through production createZhihuSearchClient; NOT real Zhihu content/network evidence, sourceMode live denotes adapter transport contract only",
+    "HMR": "dev control sync/reload stabilization; business requests unmocked",
+    "identity": "real development HTTP sessions, owned test dogs and incoming source prepared in isolated schema12",
+    "excluded": [
+      "real Zhihu search success",
+      "physical phones",
+      "production OAuth",
+      "A6 user UI initiating advance",
+      "D5 independent acceptance"
+    ]
+  },
+  "next": "D5 fixed candidate independent acceptance, then A6",
+  "D5": "request issued, not yet passed",
+  "realZhihu": "not verified; controlled local HTTP provider",
+  "mainChanged": false,
+  "activeDatabaseChanged": false
+}

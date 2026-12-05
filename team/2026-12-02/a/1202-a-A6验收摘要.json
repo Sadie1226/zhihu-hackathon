@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-02",
+  "product_code": "a34b0354684b8f51e771817409533dd3d9c3baab",
+  "component": {
+    "full": 658,
+    "focused": 77,
+    "independent_final": 64,
+    "return_atomicity": 4,
+    "type": "passed",
+    "lint": "passed",
+    "webpack": "passed",
+    "five_gates": "passed"
+  },
+  "product": {
+    "controlled_browser_and_actual_next": [
+      {
+        "name": "browser writes original reply and material through actual Next",
+        "passed": true
+      },
+      {
+        "name": "actual Next first search failure leaves same active trip and material unconsumed",
+        "passed": true
+      },
+      {
+        "name": "browser retries existing trip and actual Next first adoption consumes exactly once",
+        "passed": true
+      },
+      {
+        "name": "real adapter receives actual material query both attempts",
+        "passed": true
+      },
+      {
+        "name": "production receipt and Finds persisted without manual evidence insertion",
+        "passed": true
+      },
+      {
+        "name": "formal trip page reads stored automatic Message and Finds",
+        "passed": true
+      },
+      {
+        "name": "actual Next replay stable and no repeated search",
+        "passed": true
+      },
+      {
+        "name": "foreign actor cannot advance another trip",
+        "passed": true
+      },
+      {
+        "name": "trip 320 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "trip 375 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "trip 1440 no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "browser journal opens same persisted automatic return",
+        "passed": true
+      },
+      {
+        "name": "journal reload retains same content without search",
+        "passed": true
+      },
+      {
+        "name": "actual Next process restart reopens schema12 and replays without provider",
+        "passed": true
+      },
+      {
+        "name": "lost create response persisted exactly one pending journey",
+        "passed": true
+      },
+      {
+        "name": "browser lost-create retry after another tab completes replays original done trip without second creation",
+        "passed": true
+      },
+      {
+        "name": "browser explicit create409 recovers competing active journey on retry without extra pending row",
+        "passed": true
+      },
+      {
+        "name": "material private and database valid",
+        "passed": true
+      },
+      {
+        "name": "no browser runtime errors",
+        "passed": true
+      }
+    ],
+    "scope": "browser reply/create/advance retry to actual Next route, production adapter/search/executor/return, journal and Next restart",
+    "provider": "private process preload redirects only Zhihu transport to controlled HTTP fixture; no business request or response mocked; NOT real Zhihu",
+    "external_zhihu": "blocked: no configured access secret",
+    "OAuth": "not tested",
+    "physical_devices": "not tested"
+  },
+  "code_findings": "two recovery P2 fixed and independently verified",
+  "main_changed": false,
+  "active_db_changed": false,
+  "release_ready": false
+}

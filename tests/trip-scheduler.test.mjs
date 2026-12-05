@@ -118,7 +118,7 @@ test('keys are owner-scoped; mismatched reserved rows fail without replaying for
   await assert.rejects(scheduler.owner(input(first, 'same-key')), { code: 'CONFLICT' })
 })
 
-test('dial retries are stable, follow Shanghai quota and six-hour rules, and deliver only on the receiver seq', async t => {
+test('dial retries are stable, follow Shanghai five-start quota without a gap, and deliver only on the receiver seq', async t => {
   const { db } = mailboxDatabase(t)
   const receiver = ownedDog(db, 'receiver')
   const sender = ownedDog(db, 'sender')
@@ -133,19 +133,22 @@ test('dial retries are stable, follow Shanghai quota and six-hour rules, and del
   assert.equal((await dialAt(receiver, 'one', origin)).discovery.trip.id, one.discovery.trip.id)
   assert.equal(startsOnShanghaiDay(db, receiver.id, origin), 1)
   settle(one.discovery.trip, receiver, origin)
-  await assert.rejects(dialAt(receiver, 'two', '2026-11-27T08:59:59.999Z'), { code: 'CONFLICT' })
-  assert.equal(db.prepare('SELECT count(*) n FROM trip WHERE dog_id=?').get(receiver.id).n, 1)
+  // A distinct new intent may depart immediately after a terminal trip.
   const twoAt = '2026-11-27T09:00:00.000Z'
   const two = await dialAt(receiver, 'two', twoAt)
   assert.equal(two.discovery.trip.seq, 2)
   assert.equal(db.prepare("SELECT delivered_at FROM exchange WHERE id='delayed'").get().delivered_at, twoAt)
   settle(two.discovery.trip, receiver, twoAt)
-  await assert.rejects(dialAt(receiver, 'three', '2026-11-27T15:59:59.999Z'), { code: 'CONFLICT' })
+  for(let i=3;i<=5;i++){
+    const next=await dialAt(receiver,`quota-${i}`,'2026-11-27T15:59:59.999Z')
+    settle(next.discovery.trip,receiver,'2026-11-27T15:59:59.999Z')
+  }
+  await assert.rejects(dialAt(receiver,'quota-six','2026-11-27T15:59:59.999Z'),{code:'CONFLICT'})
   assert.equal((await dialAt(receiver, 'two', twoAt)).discovery.status, 'terminal')
   const midnight = '2026-11-27T16:00:00.000Z'
   assert.equal(startsOnShanghaiDay(db, receiver.id, midnight), 0)
   const three = await dialAt(receiver, 'three', midnight)
-  assert.equal(three.discovery.trip.seq, 3)
+  assert.equal(three.discovery.trip.seq, 6)
   assert.equal(startsOnShanghaiDay(db, receiver.id, midnight), 1)
   assert.equal(db.prepare("SELECT delivered_at FROM exchange WHERE id='delayed'").get().delivered_at, twoAt)
 })

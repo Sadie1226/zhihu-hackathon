@@ -1,0 +1,391 @@
+{
+  "head": "2afa1dd55f463daad4a4204ba19ccdfb30241fa4",
+  "checks": [
+    {
+      "name": "real LAN HTTP lacks randomUUID but retains secure random bytes",
+      "passed": true
+    },
+    {
+      "name": "browser writes original reply and material through actual Next",
+      "passed": true
+    },
+    {
+      "name": "actual Next first search failure leaves same active trip and material unconsumed",
+      "passed": true
+    },
+    {
+      "name": "browser retries existing trip and actual Next first adoption consumes exactly once",
+      "passed": true
+    },
+    {
+      "name": "real adapter receives actual material query both attempts",
+      "passed": true
+    },
+    {
+      "name": "production receipt and Finds persisted without manual evidence insertion",
+      "passed": true
+    },
+    {
+      "name": "formal trip page reads stored automatic Message and Finds",
+      "passed": true
+    },
+    {
+      "name": "actual Next replay stable and no repeated search",
+      "passed": true
+    },
+    {
+      "name": "foreign actor cannot advance another trip",
+      "passed": true
+    },
+    {
+      "name": "trip 320 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 375 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "trip 1440 no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "browser journal opens same persisted automatic return",
+      "passed": true
+    },
+    {
+      "name": "journal reload retains same content without search",
+      "passed": true
+    },
+    {
+      "name": "actual Next process restart reopens schema12 and replays without provider",
+      "passed": true
+    },
+    {
+      "name": "lost create response persisted exactly one pending journey",
+      "passed": true
+    },
+    {
+      "name": "browser lost-create retry after another tab completes replays original done trip without second creation",
+      "passed": true
+    },
+    {
+      "name": "fallback create key survives actual lost HTTP response with identical UUIDv4 on retry",
+      "passed": true
+    },
+    {
+      "name": "browser explicit create409 recovers competing active journey on retry without extra pending row",
+      "passed": true
+    },
+    {
+      "name": "home 320x812 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 320x812 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "320 portrait all existing home controls visible and hit-testable",
+      "passed": true
+    },
+    {
+      "name": "320 profile opens from existing home control",
+      "passed": true
+    },
+    {
+      "name": "320 settings opens from existing home control",
+      "passed": true
+    },
+    {
+      "name": "home 375x812 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 375x812 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "home 1440x900 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 1440x900 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "home 812x375 fits viewport and room",
+      "passed": true
+    },
+    {
+      "name": "home 812x375 actor foot anchor and speech remain inside room",
+      "passed": true
+    },
+    {
+      "name": "no random source shows Chinese failure with zero trip and Message rows",
+      "passed": true
+    },
+    {
+      "name": "sealed journal card has exactly one title, status and envelope",
+      "passed": true
+    },
+    {
+      "name": "sealed journal card retains partner metadata and no open control or content images",
+      "passed": true
+    },
+    {
+      "name": "sealed recipient private payload is absent from actual journal DOM",
+      "passed": true
+    },
+    {
+      "name": "actual inbox response is sealed and omits private recipient payload",
+      "passed": true
+    },
+    {
+      "name": "sealed journal 320 fits viewport",
+      "passed": true
+    },
+    {
+      "name": "sealed journal 375 fits viewport",
+      "passed": true
+    },
+    {
+      "name": "sealed journal 1440 fits viewport",
+      "passed": true
+    },
+    {
+      "name": "sealed journal reload keeps one title and no private body",
+      "passed": true
+    },
+    {
+      "name": "undelivered outgoing letter keeps sender note and state",
+      "passed": true
+    },
+    {
+      "name": "arrived letter still opens original body and reply with stored read marker",
+      "passed": true
+    },
+    {
+      "name": "mailbox remains sealed without recipient private payload",
+      "passed": true
+    },
+    {
+      "name": "sealed display does not mark undelivered letter read",
+      "passed": true
+    },
+    {
+      "name": "material private and database valid",
+      "passed": true
+    },
+    {
+      "name": "no browser runtime errors",
+      "passed": true
+    }
+  ],
+  "queries": [
+    "看秋天的树",
+    "看秋天的树",
+    "下雪的地方",
+    "下雪的地方"
+  ],
+  "network": [
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges/a6_source/read",
+      "method": "PATCH",
+      "status": 200
+    },
+    {
+      "path": "/api/replies",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/capabilities",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/advance",
+      "method": "POST",
+      "status": 503
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/advance",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/invitations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/message",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/exchanges",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/trips",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/inbox",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/dogs/a6_owner/relations",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/finds",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "path": "/api/trips/trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930/message",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "pageErrors": [],
+  "node": "v24.11.1",
+  "tripId": "trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930",
+  "materialId": "mat_r_05ccb423671147c39e1ea4b3950eaefb",
+  "replyId": "r_05ccb423671147c39e1ea4b3950eaefb",
+  "binding": {
+    "trip_id": "trip_owner_schedule_v1_162fdc9ab57f2a4d0dcdb1bc71769846d0a0ed1fafcdef77c30d9028df38f930",
+    "dog_id": "a6_owner",
+    "owner_id": "owner_f8984acd-bb3d-46a5-ae11-cbbac73a69b5",
+    "material_id": "mat_r_05ccb423671147c39e1ea4b3950eaefb",
+    "fingerprint": "23e17e8ef161b874f97bdbe7ec7e6aca0fbd6a6406466e09b00d4a35d4aaf9ac",
+    "selected_at": "2026-12-04T06:09:17.711Z",
+    "find_ids_json": "[\"find_8c4cbcb308acbd323570f3c438b172ca2fcaaf7699ecf8c59e1da0d9c0f4789e\",\"find_a8a8c64cdb6427071931a9dd713dcbdbd953cd2fb44f7d9e808709923d38f10a\",\"find_c803c8abc6f860d4983fab8c4080b448f23e42702d6b3df65951164aa5ec26bd\"]",
+    "confirmed_at": "2026-12-04T06:09:18.423Z",
+    "message_id": "msg_auto_return_v1_ad55d2e32674b42d90cfe69f4c79b1f20a8dfdc13553563fc596677292120e68",
+    "consumed_at": "2026-12-04T06:09:18.452Z"
+  },
+  "scope": "browser reply/create/advance retry to actual Next route, production adapter/search/executor/return, journal and Next restart",
+  "provider": "private process preload redirects only Zhihu transport to controlled HTTP fixture; no business request or response mocked; NOT real Zhihu",
+  "identity": "development login; synthetic owned dogs and incoming greeting seeded; not physical-user social chain",
+  "excluded": [
+    "real Zhihu content/network",
+    "production OAuth",
+    "physical WeChat/Safari/QQ/Chrome and HTTPS phone checks",
+    "human visual approval",
+    "two physical phones",
+    "release readiness"
+  ]
+}

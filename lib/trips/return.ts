@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { clearTimeout, setTimeout } from 'node:timers'
 import type { Find, Message, Trip } from '../../contracts/types.ts'
-import { resolveAuthContext } from '../auth/session.ts'
+import { resolveTripOwnerContext as resolveAuthContext } from './owner-context.ts'
 import { ownerDiscoveryIntent } from './discovery-receipt.ts'
 import { TripError } from './errors.ts'
 import { readBlockedTopics } from './find-scope.ts'
@@ -11,6 +11,8 @@ import { blockedBy } from './search-proof.ts'
 import { seedIntentTripId } from './seed-event-scope.ts'
 import { createTripService, isTerminal, sampleTripLifecycle } from './service.ts'
 import type { TerminalStatus } from './service.ts'
+import { consumeTripReplyMaterial } from './reply-material.ts'
+import { returnIsDue } from './autonomy-state.ts'
 
 type Input = { tripId: string; dogId: string }
 type Scope = { kind: 'owner'; ownerId: string } | { kind: 'seed' }
@@ -35,7 +37,7 @@ type GenerationProfile = Readonly<{ personalityTags: string; blockedTopics: read
 type Result =
   | { status: 'confirmed'; trip: Trip; message: Message; replayed: boolean }
   | { status: 'confirmed-hidden'; trip: Trip }
-  | { status: 'not-ready'; trip: Trip; reason: 'pending' | 'no-receipt' | 'no-visible-finds' }
+  | { status: 'not-ready'; trip: Trip; reason: 'pending' | 'waiting' | 'no-receipt' | 'no-visible-finds' }
   | { status: 'held' | 'terminal'; trip: Trip }
   | { status: 'generation-failed'; trip: Trip; reason: 'failed' | 'timeout' }
   | { status: 'expired'; trip: Trip }
@@ -107,6 +109,7 @@ export function createTripReturn(db: DatabaseSync, options: Options) {
       }
       if (isTerminal(trip.status)) return { status: 'terminal', trip }
       if (trip.status !== 'running') return { status: 'not-ready', trip, reason: 'pending' }
+      if (!returnIsDue(db,trip.id,(options.now?.()??new Date()).toISOString())) return {status:'not-ready',trip,reason:'waiting'}
       let current
       try { current = confirmation() }
       catch (error) {
@@ -159,6 +162,7 @@ export function createTripReturn(db: DatabaseSync, options: Options) {
       if (!message || message.tripId !== trip.id || message.createdAt !== ended.endedAt ||
           (message.mentionsFindId !== null && !allowedFindIds.includes(message.mentionsFindId))) throw integrity()
       if (blockedBy(topicsFor(trip), message.text)) throw changed()
+      if (scope.kind === 'owner') consumeTripReplyMaterial(db, trip.id, scope.ownerId, message, current.input.finds, ended.endedAt)
       return { status: 'confirmed', trip: ended, message, replayed: false }
     })
   }
@@ -166,10 +170,10 @@ export function createTripReturn(db: DatabaseSync, options: Options) {
   return {
     async owner(input: Input & { request: Request; expire?: boolean }): Promise<Result> {
       const { request, tripId, dogId } = input
-      const auth = resolveAuthContext(request, db)
+      const auth = resolveAuthContext(request, db, tripId)
       if (!auth) throw missing()
       const lifecycle = createTripService(db, { now: options.now, authorizeOwner(targetDog, ownerId) {
-        if (targetDog !== dogId || ownerId !== auth.ownerId || resolveAuthContext(request, db)?.tokenHash !== auth.tokenHash ||
+        if (targetDog !== dogId || ownerId !== auth.ownerId || resolveAuthContext(request, db,tripId)?.tokenHash !== auth.tokenHash ||
             !db.prepare('SELECT 1 FROM dog WHERE id=? AND owner_id=? AND is_sample=0').get(dogId, ownerId)) throw missing()
       } })
       const intentId = ownerDiscoveryIntent(tripId)

@@ -286,6 +286,9 @@ function recordExchangeInTx(
   }
   const value = verdict.value
 
+  // This exported writer also runs without meet(); protect both new rows and duplicate replay.
+  assertNotBlocked(store, value.fromDog, value.toDog)
+
   if (!opts.id && !opts.idempotencyKey) {
     throw new SocialWriteError(
       'MISSING_IDEMPOTENCY_KEY',

@@ -17,6 +17,9 @@ import { FeedbackSurface } from './feedback-surface'
 import { ShellContext, useAppShell } from './context'
 export { useAppShell } from './context'
 import s from './shell.module.css'
+import { observeForeground } from './foreground-refresh'
+import { identityCopy } from './identity-copy'
+import { identityAccessDenied, readShellResponse } from './response'
 import '@/components/v25/theme.css'
 import '@/components/v25/integration.css'
 
@@ -46,15 +49,7 @@ export async function api<T>(
           body: JSON.stringify(body),
         }),
   })
-  const result = await response.json()
-  if (!response.ok)
-    throw new Error(
-      typeof result.publicMessage === 'string'
-        ? result.publicMessage
-        : typeof result.detail === 'string' ? result.detail
-        : '这次没读出来，可以再试一次',
-    )
-  return result as T
+  return readShellResponse<T>(response)
 }
 
 class PanelBoundary extends Component<
@@ -96,11 +91,13 @@ export function AppShellProvider({
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const request = useRef<AbortController | null>(null)
+  const identityReadSucceeded = useRef(false)
   const registry = useRef(new Map<string, Feature>())
   const refresh = useCallback(async () => {
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
+    identityReadSucceeded.current = false
     try {
       const value = await api<SessionView>(
         '/api/session',
@@ -109,25 +106,35 @@ export function AppShellProvider({
         controller.signal,
       )
       if (!controller.signal.aborted) {
+        identityReadSucceeded.current = true
         setSession(value)
         setError('')
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setSession(null)
+        if (identityAccessDenied(error)) setSession(null)
         setError(error instanceof Error ? error.message : '身份暂时没读出来')
       }
     }
   }, [])
   useEffect(() => {
+    let cancelled = false
     void refresh()
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void refresh()
-    }
-    document.addEventListener('visibilitychange', onVisible)
+    const stop = observeForeground(document, async () => {
+      await refresh()
+      if (cancelled || !identityReadSucceeded.current) return
+      // Re-read current visible data as well as identity. Views cancel older requests.
+      setRevisions(previous => ({
+        ...previous,
+        journal: (previous.journal ?? 0) + 1,
+        exchanges: (previous.exchanges ?? 0) + 1,
+        invitations: (previous.invitations ?? 0) + 1,
+      }))
+    })
     return () => {
+      cancelled = true
       request.current?.abort()
-      document.removeEventListener('visibilitychange', onVisible)
+      stop()
     }
   }, [refresh])
   useEffect(() => {
@@ -287,7 +294,7 @@ export function AppShellProvider({
                 关闭
               </button>
             </div>
-            <p className="panel-demo">测试身份 · 模拟资料 · 参考外观</p>
+            <p className="panel-demo">{identityCopy(session?.provider).badge}</p>
             {visited.map((id) => (
               <div key={id} hidden={active !== id}>
                 <PanelBoundary active={active === id}>
@@ -309,7 +316,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
     if (session && (!session.authenticated || !session.dog))
       router.replace('/adopt')
   }, [session, router])
-  if (error)
+  if (error && !session?.dog)
     return (
       <main className={s.page}>
         <p role="alert">{error}</p>
@@ -328,5 +335,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
         <p role="status">正在打开小屋…</p>
       </main>
     )
-  return <Fragment key={`${session.draftScope ?? ''}:${session.dog.id}`}>{children}</Fragment>
+  return <Fragment key={`${session.draftScope ?? ''}:${session.dog.id}`}>
+    {error && <div role="alert"><p>{error}</p><button onClick={() => { void refresh() }}>重新读取身份</button></div>}
+    {children}
+  </Fragment>
 }

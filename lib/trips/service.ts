@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { TRIPS_PER_DAY_MAX, TRIP_MIN_GAP_HOURS } from '../../contracts/types.ts'
+import { TRIPS_PER_DAY_MAX } from '../../contracts/types.ts'
+import { registerTripTask, assertReturnDue,autonomyAvailable } from './autonomy-state.ts'
 import type { Trip, TripStatus, TripTrigger, Find, Exchange } from '../../contracts/types.ts'
+import type { CloseoutTripPageResponse } from '../../contracts/closeout.ts'
 import { deliverOnTripStart } from '../mailbox/deliver.mjs'
 import { selectActiveWish } from '../wishes/contract.ts'
 import { bindDepartureSnapshot } from './departure-snapshot.ts'
@@ -11,6 +13,10 @@ import { readBlockedTopics } from './find-scope.ts'
 import { blockedBy } from './search-proof.ts'
 
 const scheduledOwnerPrefix = 'trip_owner_schedule_v1_'
+const serviceTransactions = new WeakSet<DatabaseSync>()
+export function scheduledOwnerTripId(ownerId:string,dogId:string,intentId:string):string {
+  return scheduledOwnerPrefix+createHash('sha256').update(JSON.stringify([ownerId,dogId,intentId])).digest('hex')
+}
 
 export { TripError } from './errors.ts'
 const conflict = (detail: string): never => { throw new TripError('CONFLICT', detail) }
@@ -30,7 +36,11 @@ function tripDto(row: TripRow): Trip {
 
 /** Synchronous callbacks only: the write lock spans ownership, policy, state and delivery. */
 function transaction<T>(db: DatabaseSync, action: () => T): T {
+  // Only an outer transaction started by this module may compose lifecycle calls.
+  // Caller-owned transactions still fail closed instead of being committed here.
+  if(db.isTransaction && serviceTransactions.has(db))return action()
   db.exec('BEGIN IMMEDIATE')
+  serviceTransactions.add(db)
   try {
     const value = action()
     db.exec('COMMIT')
@@ -38,7 +48,7 @@ function transaction<T>(db: DatabaseSync, action: () => T): T {
   } catch (error) {
     if (db.isTransaction) db.exec('ROLLBACK')
     throw error
-  }
+  } finally {serviceTransactions.delete(db)}
 }
 
 /** Asia/Shanghai calendar day. Pending does not consume quota; every actual start does. */
@@ -48,6 +58,9 @@ export function startsOnShanghaiDay(db: DatabaseSync, dogId: string, at: string)
 }
 
 type TripOptions = {
+  /** Trusted producer only. Browser create handlers always use the manual default. */
+  taskOrigin?: 'manual'|'autonomous'
+  taskNotBefore?: string
   now?: () => Date
   newId?: () => string
   authorizeOwner?: (dogId: string, ownerId: string) => void
@@ -80,17 +93,13 @@ function tripService(db: DatabaseSync, options: TripOptions) {
     return tripDto(row)
   }
   function quota(dogId: string, at: string) {
-    if (startsOnShanghaiDay(db, dogId, at) >= TRIPS_PER_DAY_MAX) conflict('今天已经出门两次')
+    if (startsOnShanghaiDay(db, dogId, at) >= TRIPS_PER_DAY_MAX) conflict('今天已经出门五次，明天再出去看看。')
   }
   function departureEligibility(dogId: string, at: string) {
     quota(dogId, at)
-    const last = db.prepare(`SELECT started_at FROM trip WHERE dog_id = ? AND started_at IS NOT NULL
-      ORDER BY julianday(started_at) DESC LIMIT 1`).get(dogId)
-    if (last && Date.parse(at) - Date.parse(String(last.started_at)) < TRIP_MIN_GAP_HOURS * 3600000) {
-      conflict('两次出发需要间隔至少 6 小时')
-    }
   }
   function finishResult(trip: Trip): { trip: Trip; finds: Find[]; message: null } {
+    if(autonomyAvailable(db) && trip.status!=='done')return {trip,finds:[],message:null}
     const finds = db.prepare(`SELECT id, trip_id AS tripId, kind, title, excerpt,
       source_url AS sourceUrl, source_mode AS sourceMode, authority_level AS authorityLevel,
       vote_up_count AS voteUpCount, asset_path AS assetPath, created_at AS createdAt
@@ -102,18 +111,32 @@ function tripService(db: DatabaseSync, options: TripOptions) {
     if (trip.status === status) return trip
     if (trip.status !== 'running') conflict('这次出行的状态不能这样更改')
     const endedAt = at()
+    if (status === 'done') assertReturnDue(db,id,endedAt)
     if (Date.parse(endedAt) < Date.parse(trip.startedAt!)) conflict('结束时间不能早于出发时间')
     db.prepare('UPDATE trip SET status = ?, ended_at = ? WHERE id = ?').run(status, endedAt, id)
     return ownedTrip(id, scope)
   }
+  function listPage(dogId: string, scope: OwnerScope, limit = 10, beforeSeq?: number): CloseoutTripPageResponse {
+    ownedDog(dogId, scope)
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) conflict('limit 应为 1 到 100 的整数')
+    if (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1)) {
+      conflict('beforeSeq 应为正整数')
+    }
+    // seq is unique within a dog. A strict keyset boundary does not drift when a
+    // newer trip is inserted, and one extra row proves whether another page exists.
+    const rows = (beforeSeq === undefined
+      ? db.prepare('SELECT * FROM trip WHERE dog_id = ? ORDER BY seq DESC LIMIT ?').all(dogId, limit + 1)
+      : db.prepare('SELECT * FROM trip WHERE dog_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
+        .all(dogId, beforeSeq, limit + 1)) as TripRow[]
+    const trips = rows.slice(0, limit).map(tripDto)
+    return { trips, nextBeforeSeq: rows.length > limit ? trips[trips.length - 1].seq : null }
+  }
   return {
     get: ownedTrip,
     list(dogId: string, scope: OwnerScope, limit = 10): Trip[] {
-      ownedDog(dogId, scope)
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) conflict('limit 应为 1 到 100 的整数')
-      return (db.prepare('SELECT * FROM trip WHERE dog_id = ? ORDER BY seq DESC LIMIT ?')
-        .all(dogId, limit) as TripRow[]).map(tripDto)
+      return listPage(dogId, scope, limit).trips
     },
+    listPage,
     create(dogId: string, scope: TripScope, trigger: TripTrigger, scheduledId?: string): Trip {
       return transaction(db, () => {
         ownedDog(dogId, scope)
@@ -158,16 +181,20 @@ function tripService(db: DatabaseSync, options: TripOptions) {
         // Resolve at actual departure, under this write lock, so a wish revoked
         // while pending cannot become the provenance of a future trip.
         const scheduledOwner = scope.kind === 'owner' && id.startsWith(scheduledOwnerPrefix)
-        const topics = scheduledOwner ? readBlockedTopics(
+        const a4Auto = scope.kind === 'owner' && trip.trigger === 'auto' &&
+          !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trip_reply_material'").get()
+        const prioritize = scheduledOwner || a4Auto
+        const topics = prioritize ? readBlockedTopics(
           db.prepare('SELECT blocked_topics FROM dog WHERE id=?').get(trip.dogId)?.blocked_topics,
         ) : []
-        const wish = scope.kind === 'owner' && (scheduledOwner || trip.trigger === 'wish')
+        const wish = scope.kind === 'owner' && (prioritize || trip.trigger === 'wish')
           ? selectActiveWish(db, trip.dogId, scope.sessionId, candidate =>
-            !scheduledOwner || (!blockedBy(topics, candidate.text, candidate.category) &&
+            !prioritize || (!blockedBy(topics, candidate.text, candidate.category) &&
               ['owner', 'collection'].includes(candidate.source))) : null
-        const trigger = scheduledOwner && wish ? 'wish' : trip.trigger
+        const trigger = prioritize && wish ? 'wish' : trip.trigger
         db.prepare("UPDATE trip SET status = 'running', started_at = ?, wish_id = ?, trigger = ? WHERE id = ?")
           .run(at, wish?.id ?? null, trigger, id)
+        registerTripTask(db,id,at,options.taskOrigin,options.taskNotBefore)
         const { deliveredIds } = deliverOnTripStart(db, trip.dogId, trip.seq, at)
         const delivered = deliveredIds.map(exchangeId => {
           const row = db.prepare(`SELECT id, from_dog AS fromDog, to_dog AS toDog, kind, payload,
@@ -209,15 +236,16 @@ function tripService(db: DatabaseSync, options: TripOptions) {
 export function createTripService(db: DatabaseSync, options: TripOptions = {}) {
   const service = tripService(db, options)
   const owner = (sessionId: string): OwnerScope => ({ kind: 'owner', sessionId })
-  return {
+  const api = {
     get: (id: string, sessionId: string) => service.get(id, owner(sessionId)),
     list: (dogId: string, sessionId: string, limit?: number) => service.list(dogId, owner(sessionId), limit),
+    listPage: (dogId: string, sessionId: string, limit?: number, beforeSeq?: number) =>
+      service.listPage(dogId, owner(sessionId), limit, beforeSeq),
     create: (dogId: string, sessionId: string, trigger: TripTrigger) => service.create(dogId, owner(sessionId), trigger),
     schedule(dogId: string, ownerId: string, intentId: string) {
       if (!options.authorizeOwner) throw new Error('Owner scheduling requires a trusted authorizer')
       if (typeof intentId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(intentId)) conflict('调度意图无效')
-      const digest = createHash('sha256').update(JSON.stringify([ownerId, dogId, intentId])).digest('hex')
-      return service.create(dogId, owner(ownerId), 'auto', scheduledOwnerPrefix + digest)
+      return service.create(dogId, owner(ownerId), 'auto', scheduledOwnerTripId(ownerId,dogId,intentId))
     },
     start: (id: string, sessionId: string) => service.start(id, owner(sessionId)),
     finish: (id: string, sessionId: string, status: TerminalStatus) => service.finish(id, owner(sessionId), status),
@@ -225,6 +253,14 @@ export function createTripService(db: DatabaseSync, options: TripOptions = {}) {
       service.withFinishTransaction(id, owner(sessionId), action),
     timeoutIfDue: (id: string, sessionId: string, timeoutMs?: number) => service.timeoutIfDue(id, owner(sessionId), timeoutMs),
   }
+  return {...api,createAndStart(dogId:string,ownerId:string,trigger:TripTrigger){
+    return transaction(db,()=>api.start(api.create(dogId,ownerId,trigger).id,ownerId).trip)
+  },scheduleAndStart(dogId:string,ownerId:string,intentId:string){
+    return transaction(db,()=>{
+      const trip=api.schedule(dogId,ownerId,intentId)
+      return trip.status==='pending'?api.start(trip.id,ownerId).trip:trip
+    })
+  }}
 }
 
 /** Internal C4 capability for a single sample dog and a single scheduled trip. */

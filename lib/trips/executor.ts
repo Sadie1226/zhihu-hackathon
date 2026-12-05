@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ContractError, Trip } from '../../contracts/types.ts'
-import { resolveAuthContext } from '../auth/session.ts'
+import { resolveTripOwnerContext as resolveAuthContext,isBackgroundTripScope } from './owner-context.ts'
 import { createTripEventSelector } from '../events/select.ts'
 import type { EventConditions } from '../events/select.ts'
 import { createTripDiscoveryComposer } from './composer.ts'
@@ -119,12 +119,13 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
 
   async function owner(input: OwnerInput): Promise<TripExecutionResult> {
     const { request, dogId } = input
-    const auth = resolveAuthContext(request, db)
+    if(input.action==='create' && isBackgroundTripScope(request))throw missing()
+    const auth = resolveAuthContext(request, db, input.action==='resume'?input.tripId:undefined)
     if (!auth) throw missing()
     const ownerId = auth.ownerId
     const authorizeOwner = (targetDog: string, targetOwner: string) => {
-      const current = resolveAuthContext(request, db)
-      if (current?.ownerId !== ownerId || targetOwner !== ownerId || targetDog !== dogId ||
+      const current = resolveAuthContext(request, db,input.action==='resume'?input.tripId:undefined)
+      if (current?.ownerId !== ownerId || current.tokenHash !== auth.tokenHash || targetOwner !== ownerId || targetDog !== dogId ||
           !db.prepare('SELECT 1 FROM dog WHERE id=? AND owner_id=? AND is_sample=0').get(targetDog, ownerId)) throw missing()
     }
     const lifecycle = createTripService(db, { now: options.now, authorizeOwner })

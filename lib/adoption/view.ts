@@ -26,6 +26,7 @@ export type SessionView = {
 export type ProfileSection = {
   status: 'ok' | 'empty' | 'error' | 'unauthorized'
   count?: number
+  reason?: 'rate_limited' | 'quota' | 'network' | 'invalid_response' | 'provider_error'
 }
 export type ProfileView = {
   source: 'mock' | 'zhihu'
