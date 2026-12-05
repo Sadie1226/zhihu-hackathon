@@ -142,7 +142,7 @@ function Home() {
             <picture>
               <source
                 media="(max-width:600px) and (orientation:portrait)"
-                srcSet={`${A}home/room-tall.png`}
+                srcSet={`${A}home/room-portrait-4x5.png`}
               />
               <img
                 className="room-background"

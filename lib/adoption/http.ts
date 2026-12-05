@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
+import { isZhihuOAuthConfigured, readZhihuProfile, clearZhihuOAuthSession } from '../auth/zhihu-oauth.ts'
 import {
   clearSessionCookie,
   developmentEnabled,
@@ -11,6 +12,8 @@ import {
   AdoptionError,
   createDevelopmentDog,
   generateDevelopment,
+  generateWithProfile,
+  createDogWithProfile,
   mockProfile,
   ownedDog,
   parseDraft,
@@ -41,7 +44,8 @@ export async function handleAdoptionRequest(
   ) => Response.json(value, { status, headers: { ...headers, ...extra } })
   try {
     const enabled = developmentEnabled()
-    if (!enabled && ['login', 'profile', 'generate', 'create'].includes(action))
+    const realEnabled = isZhihuOAuthConfigured()
+    if ((!enabled && action === 'login') || (!enabled && !realEnabled && ['profile', 'generate', 'create'].includes(action)))
       return json(
         { code: 'NOT_FOUND', detail: '身份接入尚未开放', retriable: false },
         404,
@@ -49,7 +53,7 @@ export async function handleAdoptionRequest(
     // Next development normalizes request.url to localhost even for 127.0.0.1.
     // Host is the actual browser target; never accept a forwarded host as an allowlist.
     const target = new URL(request.url)
-    const expectedOrigin = request.headers.has('host')
+    const expectedOrigin = realEnabled ? new URL(process.env.ZHIHU_OAUTH_REDIRECT_URI!).origin : request.headers.has('host')
       ? `${target.protocol}//${request.headers.get('host')}`
       : target.origin
     if (
@@ -62,6 +66,7 @@ export async function handleAdoptionRequest(
     }
     const db = getDatabase()
     if (action === 'logout') {
+      clearZhihuOAuthSession(request, db)
       revokeSession(request, db)
       return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() })
     }
@@ -76,7 +81,7 @@ export async function handleAdoptionRequest(
     const auth = resolveAuthContext(request, db)
     if (action === 'session')
       return json({
-        provider: auth?.namespace ?? (enabled ? 'development' : 'unavailable'),
+        provider: auth?.namespace ?? (enabled ? 'development' : realEnabled ? 'zhihu' : 'unavailable'),
         authenticated: !!auth,
         draftScope: auth
           ? createHash('sha256')
@@ -87,7 +92,7 @@ export async function handleAdoptionRequest(
       })
     if (!auth)
       throw new AdoptionError('NOT_FOUND', '身份已失效，请重新进入')
-    if (action === 'profile') return json(mockProfile)
+    if (action === 'profile') return json(auth.namespace === 'development' ? mockProfile : await readZhihuProfile(request, db))
     if (action === 'dog') {
       const dog = ownedDog(db, auth.ownerId, id)
       if (!dog) throw new AdoptionError('NOT_FOUND', '这只伙伴不在这里')
@@ -103,9 +108,15 @@ export async function handleAdoptionRequest(
     if (!resolveAuthContext(request, db))
       throw new AdoptionError('NOT_FOUND', '身份已失效，请重新进入')
     if (action === 'generate')
-      return json(generateDevelopment(parseDraft(body)))
+      return json(auth.namespace === 'development' ? generateDevelopment(parseDraft(body))
+        : generateWithProfile(parseDraft(body), await readZhihuProfile(request, db)))
     if (action === 'create')
-      return json({ dog: createDevelopmentDog(db, auth.ownerId, body) })
+      return json({ dog: auth.namespace === 'development' ? createDevelopmentDog(db, auth.ownerId, body)
+        : createDogWithProfile(db, auth.ownerId, body, await readZhihuProfile(request, db), () => {
+          const current = resolveAuthContext(request, db)
+          if (!current || current.tokenHash !== auth.tokenHash || current.ownerId !== auth.ownerId)
+            throw new AdoptionError('NOT_FOUND', '身份已失效，请重新进入')
+        }) })
     if (action === 'rename') {
       if (
         !body ||

@@ -1,0 +1,23 @@
+name: Verify product
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: node --test --test-concurrency=1 tests/*.test.mjs
+      - run: node scripts/check-contracts.mjs
+      - run: node scripts/check-mailbox.mjs
+      - run: npx next build --webpack

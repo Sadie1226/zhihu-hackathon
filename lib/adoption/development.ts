@@ -90,7 +90,15 @@ export function parseDraft(value: unknown): AdoptionDraft {
 
 /** Explicit mock generator: manual magnitude first; mock profile fills tied/neutral dimensions. */
 export function generateDevelopment(draft: AdoptionDraft): GenerationView {
-  const profilePriority = [0, 3, 5, 1, 2, 4]
+  return generateWithProfile(draft, mockProfile)
+}
+
+/** Explicit tendencies take precedence; the verified profile version only resolves ties. */
+export function generateWithProfile(draft: AdoptionDraft, profile: ProfileView): GenerationView {
+  if (profile.sections.basic.status !== 'ok') invalid('请先重新确认知乎身份')
+  const profilePriority = profile.source === 'mock' ? [0, 3, 5, 1, 2, 4]
+    : [0, 1, 2, 3, 4, 5].toSorted((a, b) =>
+      digest([profile.version, a]).localeCompare(digest([profile.version, b])))
   const dimensions = profilePriority
     .toSorted(
       (a, b) => Math.abs(draft.tendencies[b]) - Math.abs(draft.tendencies[a]),
@@ -102,8 +110,8 @@ export function generateDevelopment(draft: AdoptionDraft): GenerationView {
   if (!checkPersonalityTags(tags).ok) invalid('性格词暂时没整理好')
   return {
     tags,
-    fingerprint: digest([draft, mockProfile.version]),
-    source: 'mock',
+    fingerprint: digest([draft, profile.version]),
+    source: profile.source,
   }
 }
 
@@ -143,6 +151,16 @@ export function createDevelopmentDog(
   ownerId: string,
   value: unknown,
 ): DogView {
+  return createDogWithProfile(db, ownerId, value, mockProfile)
+}
+
+export function createDogWithProfile(
+  db: DatabaseSync,
+  ownerId: string,
+  value: unknown,
+  profile: ProfileView,
+  authorize?: () => void,
+): DogView {
   const input = record(value)
   if (
     Object.keys(input).some(
@@ -159,7 +177,7 @@ export function createDevelopmentDog(
   )
     invalid('输入包含未定义字段')
   const draft = parseDraft(input)
-  const generated = generateDevelopment(draft)
+  const generated = generateWithProfile(draft, profile)
   if (generated.fingerprint !== input.fingerprint)
     invalid('资料或偏好已改变，请重新整理性格词')
   const requestId = input.requestId
@@ -170,7 +188,7 @@ export function createDevelopmentDog(
   // Old receipts remain replayable with their original normalized hash; new legacy writes stay rejected.
   const assembly = legacy ? { cloth: legacy.cloth, hat: legacy.hat, glasses: legacy.glasses, face: legacy.face }
     : parseAssembly(input.assembly)
-  const receipt = { id: requestId, hash: digest([draft, assembly, mockProfile.version]) }
+  const receipt = { id: requestId, hash: digest([draft, assembly, profile.version]) }
   try {
     const id = recordAdoption(db, ownerId, receipt, (dogId, timestamp) => {
       if (legacy) invalid('请按新版套装、衣服、饰品和表情重新选择穿搭')
@@ -189,7 +207,7 @@ export function createDevelopmentDog(
         JSON.stringify(assembly),
         timestamp,
       )
-    })
+    }, authorize)
     return ownedDog(db, ownerId, id)!
   } catch (error) {
     if (error instanceof AdoptionReceiptConflict)

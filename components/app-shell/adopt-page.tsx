@@ -83,6 +83,16 @@ export default function AdoptPage() {
   const [step, setStep] = useState<AdoptionStep>('auth')
   const [auth, setAuth] = useState<AuthState>('entry')
   const [profile, setProfile] = useState<ProfileView | null>(null)
+  const [oauthNotice, setOauthNotice] = useState('')
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('oauth')
+    if (result && result !== 'success') {
+      setOauthNotice(result === 'state_required'
+        ? '知乎回调缺少安全校验信息，本次未登录。请联系管理员确认平台回调支持。'
+        : '本次授权未完成或已失效，请重新使用知乎账号登录。')
+    }
+    if (result) window.history.replaceState(null, '', window.location.pathname)
+  }, [])
   const [draft, setDraft] = useState<AdoptionDraft>(emptyDraft)
   const [assembly, setAssembly] = useState<TspfAssembly>(wardrobeDefault)
   const [generation, setGeneration] = useState<GenerationView | null>(null)
@@ -220,6 +230,10 @@ export default function AdoptPage() {
     setAuth('reading')
     try {
       if (!session?.authenticated) {
+        if (session?.provider === 'zhihu') {
+          window.location.assign('/api/auth/zhihu/start')
+          return
+        }
         loggingIn.current = true
         setAuth('waiting')
         await api('/api/auth/development', {})
@@ -487,7 +501,7 @@ export default function AdoptPage() {
               button(
                 session?.provider === 'unavailable'
                   ? '知乎登录尚未开放'
-                  : '以测试身份开始 →',
+                  : session?.provider === 'zhihu' ? session.authenticated ? '读取知乎资料 →' : '使用知乎账号登录 →' : '以测试身份开始 →',
                 () => {
                   void readProfile()
                 },
@@ -515,9 +529,10 @@ export default function AdoptPage() {
                 ? actions(button('资料读取中…', () => {}, false, true))
                 : actions(
                     button(
-                      '重新读取 →',
+                      session?.provider === 'zhihu' ? '重新授权知乎账号 →' : '重新读取 →',
                       () => {
-                        void readProfile()
+                        if (session?.provider === 'zhihu') window.location.assign('/api/auth/zhihu/start')
+                        else void readProfile()
                       },
                       true,
                       busy,
@@ -525,8 +540,10 @@ export default function AdoptPage() {
                   )}
         <p className="fine">
           {session?.provider === 'unavailable'
-            ? '真实知乎登录将在取得凭证后开放。'
-            : '当前为测试身份，资料为模拟内容；授权只提供性格参考，不替你选择它的名字和外观。'}
+            ? '知乎登录暂未开放，请稍后再来。'
+            : session?.provider === 'zhihu'
+              ? '授权资料提供性格参考；名字、兴趣、性格倾向和穿搭仍由你决定。'
+              : '当前为测试身份，资料为模拟内容；授权只提供性格参考，不替你选择它的名字和外观。'}
         </p>
         {error && (
           <p role="alert">
@@ -1009,7 +1026,8 @@ export default function AdoptPage() {
             ? '正在确认保存结果。'
             : failed
               ? '尚未确认创建结果，重试会保留本次创建标识。'
-              : '已保存到当前测试身份；真实知乎账号需要重新领养。'}
+              : session?.provider === 'zhihu' ? '已保存到当前知乎账号，重新登录后仍可回到小屋。'
+                : '已保存到当前测试身份；真实知乎账号需要重新领养。'}
         </p>
       </>
     )
@@ -1022,7 +1040,7 @@ export default function AdoptPage() {
           assembly={assembly}
           variant={variant}
         />
-        <section id="paper">{body}</section>
+        <section id="paper">{oauthNotice && <p role="alert" className="notice error">{oauthNotice}</p>}{body}</section>
       </main>
     </Frame>
   )

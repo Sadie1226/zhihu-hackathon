@@ -335,3 +335,11 @@
 @media(max-width:850px){
  [data-v25] .entry-dog .reference-actor{width:164px;height:190px}
 }
+
+/* Approved portrait composition; desktop and landscape retain their existing layout. */
+@media(max-width:600px) and (orientation:portrait){
+ [data-v25] .home-room{min-height:390px;aspect-ratio:4/5}
+ [data-v25] .room-background{object-position:center center}
+ [data-v25] .home-room .room-actor{left:52%;top:84%;width:47%;aspect-ratio:1/1}
+ [data-v25] .home-room .room-speech{left:57%;bottom:2%;max-width:75%;width:max-content;font-size:12px;padding:5px 8px;line-height:1.5;background:#fff8ede8;color:#68492f;text-shadow:none;border-radius:6px}
+}

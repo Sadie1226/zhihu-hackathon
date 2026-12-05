@@ -69,7 +69,7 @@ export function readSessionId(request: Request): string | null {
 }
 
 /** Call only after server-side provider verification. The exact subject string is opaque. */
-export function issueOwnerSession(db: DatabaseSync, identity: { provider: Namespace; subject: string }) {
+export function issueOwnerSession(db: DatabaseSync, identity: { provider: Namespace; subject: string }, authorize?: () => void) {
   if (activeNamespace(db) !== identity.provider) throw new Error('Identity namespace unavailable')
   if (typeof identity.subject !== 'string' || !identity.subject.length || identity.subject.length > 512 ||
       identity.subject !== identity.subject.trim() ||
@@ -80,6 +80,7 @@ export function issueOwnerSession(db: DatabaseSync, identity: { provider: Namesp
   const token = randomBytes(32).toString('base64url')
   db.exec('BEGIN IMMEDIATE')
   try {
+    authorize?.()
     const row = db.prepare(`SELECT id FROM owner WHERE namespace = ? AND provider = ? AND provider_subject = ?`)
       .get(identity.provider, identity.provider, identity.subject)
     const ownerId = row ? String(row.id) : `owner_${randomUUID()}`

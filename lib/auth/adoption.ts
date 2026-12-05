@@ -15,9 +15,11 @@ export function recordAdoption(
   ownerId: string,
   request: { id: string; hash: string },
   create: (dogId: string, timestamp: string) => void,
+  authorize?: () => void,
 ): string {
   db.exec('BEGIN IMMEDIATE')
   try {
+    authorize?.()
     const receipt = db.prepare(`SELECT request_hash, dog_id FROM adoption_receipt
       WHERE owner_id = ? AND request_id = ?`).get(ownerId, request.id)
     let dogId: string
