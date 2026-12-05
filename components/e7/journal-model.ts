@@ -83,12 +83,12 @@ export function journalLetterState(entry: JournalEntry): string {
 }
 
 /** 来源来自持久字段，不依据图片、链接或夹具页面自行猜测。 */
-export function provenanceNote(mode: SourceMode | null | undefined): string {
+export function provenanceNote(mode: SourceMode | null | undefined, sourceFindId?: string | null): string {
   switch (mode) {
     case 'fixture': return '示例内容'
     case 'cache': return '来自先前保存的发现'
     case 'live': return '来自一次知乎发现'
-    default: return '来源信息未提供'
+    default: return sourceFindId ? '来自旅途记录' : '来源信息未提供'
   }
 }
 
@@ -97,7 +97,7 @@ export function sourceNote(entry: JournalEntry): string | null {
   if (isSealed(entry) || sealedExchange(entry.exchange)) return null
   const payload = entry.exchange.payload
   if (payload.kind !== 'gift' && payload.kind !== 'find') return null
-  return provenanceNote(payload.sourceMode)
+  return provenanceNote(payload.sourceMode, payload.sourceFindId)
 }
 
 /** 只有当前狗已经收到的礼物才进「收到的礼物」，在路上的不提前露出名字。 */

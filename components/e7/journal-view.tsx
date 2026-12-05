@@ -483,12 +483,11 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
               <span className={s.status}>已收到</span>
             </div>
             <p className={s.muted}>{peerLabel(item)}</p>
-            <div className={s.giftArt}>
-              <img src={item.payload.kind === 'gift' ? giftThumbnail(item.payload.imagePath) ?? '/assets/a5-v25/home/pouch.png' : '/assets/a5-v25/home/pouch.png'} alt="" width="68" height="80" />
-              {item.payload.kind === 'gift' && !giftThumbnail(item.payload.imagePath) && <span className={s.muted}>礼物示意</span>}
-            </div>
+            {item.payload.kind === 'gift' && giftThumbnail(item.payload.imagePath) && <div className={s.giftArt}>
+              <img src={giftThumbnail(item.payload.imagePath)!} alt="" width="68" height="80" />
+            </div>}
             {item.payload.kind === 'gift' && item.payload.note && <p className={s.text}>{item.payload.note}</p>}
-            <p className={s.muted}>{item.payload.kind === 'gift' ? provenanceNote(item.payload.sourceMode) : '来源信息未提供'}</p>
+            <p className={s.muted}>{item.payload.kind === 'gift' ? provenanceNote(item.payload.sourceMode, item.payload.sourceFindId) : '来源信息未提供'}</p>
           </article>)}</div>)}
       </section>}
     </main>

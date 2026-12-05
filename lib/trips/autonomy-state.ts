@@ -41,6 +41,6 @@ export function assertReturnDue(db:DatabaseSync,tripId:string,at:string) {
 export function testEarlyReturnEnabled(db:DatabaseSync):boolean {
  const path=db.location()
  return process.env.NODE_ENV!=='production' && process.env.APP_IDENTITY_PROVIDER==='development' &&
- ['autonomy-v13','encounter-v14'].includes(process.env.APP_DATABASE_MODE??'') && process.env.AUTONOMY_TEST_EARLY_RETURN==='1' &&
+ ['autonomy-v13','encounter-v14','program-gifts-v15'].includes(process.env.APP_DATABASE_MODE??'') && process.env.AUTONOMY_TEST_EARLY_RETURN==='1' &&
  !!path && /(?:^|[\\/])a5-development-autonomy-[a-z0-9-]+\.sqlite$/i.test(path) && autonomyAvailable(db)
 }

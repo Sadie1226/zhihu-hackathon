@@ -14,6 +14,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
+import { guardProgramSend, programGiftsAvailable } from './program-gift-guard.ts'
 import { readPartnerBlock } from './block-contract.ts'
 import { assertSyncResult, pairKey, relationId } from './store.ts'
 import type {
@@ -46,27 +47,32 @@ export function createSqliteStore(db: DatabaseSync): SocialStore {
   /** savepoint 名的单调计数器；只增不减，保证同一个事务里多次内层各得其所。 */
   let spSeq = 0
 
-  return {
+  const store: SocialStore = {
     insertExchange(row: ExchangeRow): 'inserted' | 'duplicate' {
-      // 幂等靠主键：同 id 再来静默跳过，不报错、不产生第二条。
-      const res = db
-        .prepare(
-          `INSERT INTO exchange
-             (id, from_dog, to_dog, kind, payload,
-              deliver_after_trip_seq, created_at, delivered_at, replied_at, read_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
-           ON CONFLICT(id) DO NOTHING`,
-        )
-        .run(
-          row.id,
-          row.fromDog,
-          row.toDog,
-          row.kind,
-          JSON.stringify(row.payload),
-          row.deliverAfterTripSeq,
-          row.createdAt,
-        )
-      return Number(res.changes) === 1 ? 'inserted' : 'duplicate'
+      const insert = (): 'inserted' | 'duplicate' => {
+        if (db.prepare('SELECT 1 FROM exchange WHERE id=?').get(row.id)) return 'duplicate'
+        guardProgramSend(db, row)
+        // 幂等靠主键：同 id 再来静默跳过，不报错、不产生第二条。
+        const res = db
+          .prepare(
+            `INSERT INTO exchange
+               (id, from_dog, to_dog, kind, payload,
+                deliver_after_trip_seq, created_at, delivered_at, replied_at, read_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+             ON CONFLICT(id) DO NOTHING`,
+          )
+          .run(
+            row.id,
+            row.fromDog,
+            row.toDog,
+            row.kind,
+            JSON.stringify(row.payload),
+            row.deliverAfterTripSeq,
+            row.createdAt,
+          )
+        return Number(res.changes) === 1 ? 'inserted' : 'duplicate'
+      }
+      return programGiftsAvailable(db) ? store.transaction(insert) : insert()
     },
 
     upsertRelation({ dogA, dogB, at }): RelationUpsertResult {
@@ -102,7 +108,7 @@ export function createSqliteStore(db: DatabaseSync): SocialStore {
 
     currentSeq(dogId) {
       const row = db
-        .prepare('SELECT COALESCE(MAX(seq), 0) AS s FROM trip WHERE dog_id = ?')
+        .prepare(`SELECT COALESCE(MAX(seq), 0) AS s FROM trip WHERE dog_id = ?${programGiftsAvailable(db) ? ' AND started_at IS NOT NULL' : ''}`)
         .get(dogId) as { s: number } | undefined
       return Number(row?.s ?? 0)
     },
@@ -249,6 +255,7 @@ export function createSqliteStore(db: DatabaseSync): SocialStore {
       }
     },
   }
+  return store
 }
 
 /**

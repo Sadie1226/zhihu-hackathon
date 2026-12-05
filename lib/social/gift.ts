@@ -32,6 +32,7 @@ import type { SocialStore, SourceMode } from './store.ts'
 // 但不共用那个类：今天不动 meet.ts（它已全绿）。11-20 适配器化那天合并成一个。
 
 export type GiftErrorCode =
+  | 'GIFT_SOURCE_REQUIRED' | 'BLOCKED_TOPICS' | 'CAPACITY_FULL'
   | 'KIND_NOT_IN_GIFT'        // 本文件只收 gift / co_owner_message
   | 'BLOCKED_RELATION'        // 这一对被拉黑（双向）
   | 'MISSING_IDEMPOTENCY_KEY' // 没给 id 也没给幂等键
@@ -362,6 +363,7 @@ function sendBody(kind: SendKind, base: SendBase, payload: Record<string, unknow
       }) === 'inserted'
   } catch (err) {
     // 真库最常见的是外键失败（狗不存在）。包一层，调用方不必认识 sqlite 的错误串。
+    if (err instanceof GiftError) throw err
     throw new GiftError('STORE_REJECTED', (err as Error).message, 'store')
   }
 

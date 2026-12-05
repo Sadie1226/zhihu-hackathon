@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { giftHiddenByTopics } from '../social/gift-visibility.ts'
 import type { Exchange, ExchangeKind, ExchangePayload, ExchangesResponse, ProvenanceFields } from '../../contracts/types.ts'
 import { resolveAuthContext } from '../auth/session.ts'
 import type { AuthContext } from '../auth/session.ts'
@@ -137,7 +138,7 @@ export function markExchangeRead(db: DatabaseSync, id: string, sessionId: string
     const args = authorization ? [id, sessionId, authorization.auth.ownerId] : [id, sessionId]
     const row = select.get(...args) as StoredExchange | undefined
     if (!row) return missing()
-    if (closeoutDatabase(db) && blockedPair(db, row.fromDog, row.toDog)) return missing()
+    if (closeoutDatabase(db) && (blockedPair(db, row.fromDog, row.toDog) || giftHiddenByTopics(db, row))) return missing()
     if (row.deliveredAt === null) throw new TripError('CONFLICT', '这封来信还在路上')
 
     if (row.readAt === null) {

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { giftHiddenByTopics } from '../social/gift-visibility.ts'
 import { resolveAuthContext } from '../auth/session.ts'
 import type { AuthContext } from '../auth/session.ts'
 import { readPartnerBlock } from '../social/block-contract.ts'
@@ -45,7 +46,8 @@ export function authorizedExchange(db: DatabaseSync, auth: AuthContext, id: stri
     .get(id) as ExchangeSource | undefined
   if (!row || (mode === 'recipient' ? row.to_owner !== auth.ownerId :
       row.from_owner !== auth.ownerId && row.to_owner !== auth.ownerId) ||
-      (requireArrival && row.delivered_at === null) || blockedPair(db, row.from_dog, row.to_dog)) return unavailable()
+      (requireArrival && row.delivered_at === null) || blockedPair(db, row.from_dog, row.to_dog) ||
+      giftHiddenByTopics(db, { ...row, fromDog: row.from_dog, toDog: row.to_dog })) return unavailable()
   return row
 }
 export const privateHeaders = { 'Cache-Control': 'no-store', Vary: 'Cookie' }
