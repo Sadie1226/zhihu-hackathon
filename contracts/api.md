@@ -429,6 +429,12 @@ UPDATE exchange SET delivered_at = ?
 
 ### 8. 邻居（d 实现）
 
+**12/05 自然相遇接线：** 上述历史“邻居选择接口”不作为客户端指定伙伴入口；当前相遇由可信旅途执行器在 running 阶段内部选取，GET不抽签或写入。
+显式 `encounter-v14` 使用追加014的 `trip_encounter`，每趟一个不可变的 met/empty 回执；与关系、交换在同一短事务提交。
+按稳定owner排除同主人，按owner.namespace隔离测试/正式池，统一核relation与partner_block屏蔽。优先未交换和共同性格标签随机，不要求对方在线。
+只留下发起狗的规则招呼，双方当前屏蔽主题均检查；对方下一趟开始投递，不伪造incoming或主人回复。
+旧 v12/v13 模式不启用此功能，历史终态不回填；归来自动邀请明确暂缓。
+
 ```
 GET /api/dogs/:id/neighbor    出：{ dog: Dog, snapshot: Snapshot|null }
 ```
