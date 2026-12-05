@@ -7,6 +7,7 @@ import { SessionGate, useAppShell } from './shell'
 import { TestBadge } from './visuals'
 import { useCurrentTrip } from './use-trip'
 import { TripActions } from './trip-actions'
+import { api } from './shell'
 import { orderFinds } from './content-reader'
 import type { TripContent } from './ports'
 import { actorPlacement } from '@/lib/appearance/trip-geometry'
@@ -14,6 +15,58 @@ import { isTspfAssembly } from '@/contracts/assembly'
 import s from './shell.module.css'
 
 type ReadState<T> = { phase: 'unavailable' | 'loading' | 'failed' } | { phase: 'ready'; value: T }
+/** Server deadline with monotonic elapsed time; display never confirms or writes a return. */
+function TripCountdown({ trip }: { trip: Trip }) {
+  const [snapshot, setSnapshot] = useState<{ tripId: string; seconds: number } | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let current: AbortController | null = null
+    let anchor: { remainingMs: number; receivedAt: number } | null = null
+    const tick = () => {
+      if (!anchor) return
+      const seconds = Math.max(0, Math.ceil((anchor.remainingMs - (performance.now() - anchor.receivedAt)) / 1000))
+      setSnapshot(previous => previous?.tripId === trip.id && previous.seconds === seconds ? previous : { tripId: trip.id, seconds })
+    }
+    const sync = async () => {
+      current?.abort()
+      const controller = new AbortController()
+      current = controller
+      try {
+        const value = await api<{ tripId: string; status: string; serverNow: string; returnDueAt: string | null; remainingSeconds: number }>(
+          `/api/trips/${encodeURIComponent(trip.id)}/timing`, undefined, 'GET', controller.signal)
+        const serverNow = Date.parse(value.serverNow), due = value.returnDueAt === null ? NaN : Date.parse(value.returnDueAt)
+        if (value.tripId !== trip.id || !Number.isFinite(serverNow) || !Number.isFinite(due) ||
+            !['pending', 'running', 'done', 'failed', 'timeout'].includes(value.status) ||
+            !Number.isSafeInteger(value.remainingSeconds) || value.remainingSeconds < 0 ||
+            value.remainingSeconds !== (value.status === 'running' ? Math.max(0, Math.ceil((due - serverNow) / 1000)) : 0)) {
+          throw new Error('Invalid timing')
+        }
+        if (controller.signal.aborted) return
+        anchor = { remainingMs: value.status === 'running' ? Math.max(0, due - serverNow) : 0, receivedAt: performance.now() }
+        setFailed(false)
+        tick()
+      } catch { if (!controller.signal.aborted) setFailed(true) }
+    }
+    const foreground = () => { if (document.visibilityState === 'visible') void sync() }
+    void sync()
+    const ticking = window.setInterval(tick, 250)
+    const resync = window.setInterval(foreground, 30_000)
+    window.addEventListener('focus', foreground)
+    document.addEventListener('visibilitychange', foreground)
+    return () => {
+      current?.abort()
+      window.clearInterval(ticking); window.clearInterval(resync)
+      window.removeEventListener('focus', foreground)
+      document.removeEventListener('visibilitychange', foreground)
+    }
+  }, [trip.id, trip.startedAt])
+  const seconds = snapshot?.tripId === trip.id ? snapshot.seconds : null
+  const value = seconds === null ? '— : —' : `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+  return <div className={s.tripCountdown} role="timer" aria-live="off" aria-label="归来倒计时">
+    {failed ? <span>暂时没读到归来时间</span> : seconds === 0 ? <span>正在整理路上的发现…</span>
+      : <strong>{value}</strong>}
+  </div>
+}
 function useRead<T>(id: string, reader?: (id: string, signal: AbortSignal) => Promise<T>, revision = 0): ReadState<T> {
   const [state, setState] = useState<{ reader: typeof reader; id: string; revision: number; result: ReadState<T> } | null>(null)
   useEffect(() => {
@@ -102,15 +155,8 @@ function TripPageBody() {
     <h1>{loading ? '读一读路上的消息' : error ? trip ? '上次读到的旅途记录' : '暂时读不到它的近况' : tripCaption(trip)}</h1>
     {error && <p role="alert">{error} <button onClick={retry}>重新读取</button></p>}
     {error && trip && <p>以下是本次页面先前读到的记录，当前状态尚未确认。</p>}
-    {session?.dog && <TripActions key={`${session.dog.id}:${session.draftScope ?? ''}`}
-      dogId={session.dog.id} trip={trip} disabled={loading || !!error} onChanged={retry} />}
-    {trip?.status === 'running' && <section className={s.card} aria-label="在途等待">
-      <h2>给路上的它一点时间</h2>
-      <p>这趟已经出发，至少会在路上待半小时。发现准备好后，它会带着见闻回来。</p>
-      <p>你可以先回小屋，或关闭页面。回来时仍会读到同一趟旅途。</p>
-      <Link href="/home">先回小屋坐一会儿</Link>
-    </section>}
-    <div className={`${s.stage} ${s.tripStage}`} style={{ aspectRatio: `${canvas.width}/${canvas.height}` }}>
+    <div className={trip?.status === 'running' ? s.waitingFigure : undefined}>
+    <div className={`${s.stage} ${s.tripStage} ${trip?.status === 'running' ? s.waitingImage : ''}`} style={{ aspectRatio: `${canvas.width}/${canvas.height}` }}>
       {scene && <img key={`${scene}:${sceneRetry}`} className={s.tripBackdrop} src={scene} style={{ objectPosition: visual?.objectPosition }}
         onLoad={() => setSceneError(null)} onError={() => setSceneError(scene)} alt={returned ? '归来场景' : '旅途场景'} />}
       {Dog && scene && session?.dog && (returned || trip?.status === 'running') && <div className={s.tripActor} style={{ left: `${placement.left}%`, top: `${placement.top}%`, width: `${placement.width}%` }}>
@@ -119,8 +165,17 @@ function TripPageBody() {
       {!scene && <div><p>{loading || (error && !trip) ? '等出行记录读出来，再看看它的近况。' : returned ? '它已经回来了。' : interrupted ? '这趟没有正常结束，出行记录仍会保留。' : trip ? '给路上的它留一点安静。' : '它还在家里。'}</p>
         <p className={s.muted}>旅途画面暂未载入，已保存的记录仍会保留。</p></div>}
     </div>
+    {trip?.status === 'running' && !error && <TripCountdown key={trip.id} trip={trip} />}
+    </div>
     {scene && sceneError === scene && <p role="alert">场景暂时没载入。<button onClick={() => setSceneRetry(v => v + 1)}>重试场景</button></p>}
     {scene && visual?.illustrative && <p className={s.muted}>示意背景 · 不代表本趟实际地点</p>}
+    {trip?.status === 'running' && <section className={s.card} aria-label="在途等待">
+      <h2>给路上的它一点时间</h2>
+      <p>发现准备好后，它会带着见闻回来。</p>
+      <Link href="/home">先回小屋坐一会儿</Link>
+    </section>}
+    {session?.dog && <TripActions key={`${session.dog.id}:${session.draftScope ?? ''}`}
+      dogId={session.dog.id} trip={trip} disabled={loading || !!error} onChanged={retry} />}
     {returned && trip && <StoredContent key={trip.id} trip={trip} normalReturn={!error} />}
     {interrupted && trip && <>
       <button onClick={() => setArchive(previous => previous === trip.id ? null : trip.id)}>查看已保存记录</button>

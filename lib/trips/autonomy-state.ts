@@ -23,9 +23,17 @@ export function returnIsDue(db:DatabaseSync,tripId:string,at:string):boolean {
  if (!trip || typeof trip.started_at!=='string') return false
  const task=db.prepare('SELECT return_due_at,test_early_at FROM trip_task WHERE trip_id=?').get(tripId)
  if (task?.test_early_at && testEarlyReturnEnabled(db)) return true
- // Missing task never bypasses the actual started_at minimum.
+ const due=tripReturnDueAt(db,tripId)
+ return due!==null && Date.parse(at)>=Date.parse(due)
+}
+/** Same persisted due boundary for confirmation and the read-only waiting display. */
+export function tripReturnDueAt(db:DatabaseSync,tripId:string):string|null {
+ if(!autonomyAvailable(db))return null
+ const trip=db.prepare('SELECT started_at FROM trip WHERE id=?').get(tripId)
+ if(typeof trip?.started_at!=='string')return null
+ const task=db.prepare('SELECT return_due_at FROM trip_task WHERE trip_id=?').get(tripId)
  const due=Math.max(Date.parse(String(task?.return_due_at??trip.started_at)),Date.parse(trip.started_at)+minimumWaitMs)
- return Date.parse(at)>=due
+ return Number.isFinite(due)?new Date(due).toISOString():null
 }
 export function assertReturnDue(db:DatabaseSync,tripId:string,at:string) {
  if (!returnIsDue(db,tripId,at)) throw new TripError('CONFLICT','它还在路上，归来后再一起看发现。')

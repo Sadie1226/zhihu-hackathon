@@ -345,7 +345,10 @@
 }
 
 /* Static departure control stays outside the room art and its existing hit areas. */
-[data-v25] .home-departure{display:flex;align-items:center;gap:16px;margin:16px auto 0;max-width:680px;padding:12px 16px;background:#fff8ed;border:2px solid #bd9774;border-radius:6px;color:#68492f}
+[data-v25] .home-departure{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:16px auto 0;max-width:680px;padding:12px 16px;background:#fff8ed;border:2px solid #bd9774;border-radius:6px;color:#68492f}
+[data-v25] .departure-main{display:flex;align-items:center;gap:12px}
+[data-v25] .departure-quota{font-size:12px;font-variant-numeric:tabular-nums;color:#826c56;white-space:nowrap}
+[data-v25] .home-departure .departure-schedule{font-size:12px;color:#826c56;line-height:1.6}
 [data-v25] .home-departure .departure-button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;min-width:144px;padding:8px 14px;flex-shrink:0;color:#68492f;background:#ffe7b4;border:2px solid #8d6345;border-radius:4px;text-decoration:none;font-size:15px;font-weight:bold;line-height:1.5;box-shadow:0 3px 0 #b18a65;cursor:pointer}
 [data-v25] .home-departure .departure-button:focus-visible{outline:3px solid #255e8a;outline-offset:4px}
 [data-v25] .home-departure .departure-button:disabled{cursor:default;opacity:.65;box-shadow:none}

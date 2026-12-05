@@ -18,7 +18,7 @@ test('A6 action effect replay cancels old advance, releases busy, and retries th
   h.replayEffects(); await settle()
   const view = h.render()
   assert.equal(view.props['aria-busy'], false, 'cancelled owner must return its operation lock')
-  assert.equal(view.props.children[0].props.disabled, false)
+  assert.equal(h.button().props.disabled, false)
   assert.match(h.text(), /读取已中断/)
   assert.equal(h.changes, 0); assert.equal(h.commits.length, 0)
   h.click(); await settle()

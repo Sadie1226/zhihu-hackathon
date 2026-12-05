@@ -1,4 +1,4 @@
-/* global document */
+/* global document, window, Event */
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -117,6 +117,32 @@ try {
   await page.getByRole('region', { name: '在途等待', exact: true }).waitFor({ state: 'visible' })
   await page.waitForFunction(() => [...document.images].every(image => image.complete))
   check('reloaded waiting page shows the actual running phase rather than initial loading', true)
+  const timer = page.getByRole('timer', { name: '归来倒计时', exact: true })
+  const digits = timer.locator('strong')
+  await digits.waitFor()
+  await page.waitForFunction(() => /^\d+:\d{2}$/.test(document.querySelector('[role="timer"] strong')?.textContent ?? ''))
+  const numericSeconds = text => text.split(':').reduce((total, part) => total * 60 + Number(part), 0)
+  const firstDigits = numericSeconds(await digits.innerText())
+  await page.waitForFunction(previous => {
+    const text = document.querySelector('[role="timer"] strong')?.textContent
+    return text && text.split(':').reduce((total, part) => total * 60 + Number(part), 0) < previous
+  }, firstDigits)
+  check('real countdown ticks down without resetting the trip', numericSeconds(await digits.innerText()) < firstDigits)
+  check('timer displays numbers only inside the image frame', await timer.innerText().then(text => /^\d+:\d{2}$/.test(text.trim())) &&
+    await timer.evaluate(element => element.parentElement.contains(document.querySelector('img[alt="旅途场景"]'))))
+  const imageBox = await page.getByAltText('旅途场景', { exact: true }).boundingBox()
+  const timerBox = await timer.boundingBox(), waitingBox = await page.getByRole('region', { name: '在途等待', exact: true }).boundingBox()
+  check('countdown is centered below image and waiting text follows the shared frame', timerBox.y >= imageBox.y + imageBox.height - 1 &&
+    waitingBox.y > timerBox.y + timerBox.height && Math.abs(timerBox.x + timerBox.width / 2 - (imageBox.x + imageBox.width / 2)) < 2)
+  const beforeClockSkew = numericSeconds(await digits.innerText())
+  const synchronization = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/timing'))
+  await page.evaluate(() => { Date.now = () => 4102444800000; window.dispatchEvent(new Event('focus')) })
+  await synchronization
+  check('server synchronization ignores an incorrect browser wall clock', numericSeconds(await digits.innerText()) <= beforeClockSkew + 1 && numericSeconds(await digits.innerText()) >= beforeClockSkew - 10)
+  await page.reload()
+  await page.getByRole('timer', { name: '归来倒计时', exact: true }).locator('strong').waitFor()
+  await page.waitForFunction(() => /^\d+:\d{2}$/.test(document.querySelector('[role="timer"] strong')?.textContent ?? ''))
+  check('refresh reads remaining server time rather than restarting thirty minutes', numericSeconds(await page.getByRole('timer').locator('strong').innerText()) <= firstDigits)
   await page.screenshot({ path: join(out, 'waiting-static-375.png'), fullPage: true, animations: 'disabled' })
   const saved = await api('/api/chat', a.cookie, { dogId: a.id, text: '今天想坐一会儿。', clientMessageId: randomUUID() })
   check('formal owner message saved', saved.status === 200 && typeof saved.body.id === 'string')

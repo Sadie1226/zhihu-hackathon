@@ -106,18 +106,21 @@ export function TripActions({ dogId, trip, disabled, onChanged, placement = 'tri
   if (capability === 'failed') return <p role="alert">出行入口暂时没读到。 <button onClick={() => setCapRevision(value => value + 1)}>重读出行入口</button></p>
   const ongoing = trip?.status === 'pending' || trip?.status === 'running'
   const quotaUsed = capabilities?.remainingToday === 0 && !ongoing
+  const usedToday = typeof capabilities?.remainingToday === 'number' ? Math.max(0, Math.min(5, 5 - capabilities.remainingToday)) : null
   return <section className={placement === 'home' ? 'home-departure' : s.card} aria-label="出行操作" aria-busy={busy}>
+    <div className={placement === 'home' ? 'departure-main' : s.departureMain}>
     {placement === 'home' && ongoing ? <a className="departure-button" href="/trip"><PixelPaw /><span>查看旅途</span></a>
       : <button className={placement === 'home' ? 'departure-button' : undefined} disabled={disabled || busy || quotaUsed} onClick={() => { void proceed() }}>
         {placement === 'home' && <PixelPaw />}
         <span>{busy ? '正在看看…' : failure ? '重试这次出行' : ongoing ? '继续看看这趟' : trip ? '再出去看看' : '出去看看'}</span>
       </button>}
-    <p className={s.muted}>{quotaUsed ? '今天已经出发5次了，明天再出去看看。'
-      : ongoing ? '这趟还在路上，不会另开一趟。你可以先做自己的事。'
-        : capabilities?.autonomy ? capabilities.planEnabled === false
-          ? '每趟至少半小时，每天最多5次。自主出发计划当前已关闭。'
-          : '每趟至少半小时，每天最多5次。自主出发计划为北京时间08:00、18:00。'
-          : '它会带着自己的兴趣和心愿去看看。'}</p>
+    {usedToday !== null && <small className={placement === 'home' ? 'departure-quota' : s.departureQuota}
+      aria-label={`今天已出发${usedToday}次，最多5次`}>{usedToday}/5</small>}
+    </div>
+    {capabilities?.autonomy && <p className={placement === 'home' ? 'departure-schedule' : s.departureSchedule}>
+      {capabilities.planEnabled === false ? '自主出发已暂停' : '每天 08:00、18:00 自主出发（北京时间）'}
+    </p>}
+    {quotaUsed && <p className={s.muted}>今天的出发次数已用完。</p>}
     {placement === 'trip' && capabilities?.testEarlyReturn && ongoing && <aside className={s.card} aria-label="独立测试工具">
       <h2>独立测试工具</h2>
       <p>仅在当前隔离测试环境提前查看本趟归来，正式旅途仍需等待。</p>

@@ -204,6 +204,13 @@ owner 优先 collection；同来源按 created_at 的实际时间倒序、id 升
 
 ### 3. 出行（c 实现）
 
+**12/05 用户视觉确认补充：** 等待页图片与居中数字倒计时共用一框，说明框置后；
+覆盖早期“无倒计时”的页面方向。`GET /api/trips/:id/timing` 仅当前owner可读，no-store，
+返回 `{tripId,status,serverNow,returnDueAt,remainingSeconds}`，不写任何事实。归来门禁与
+显示共用 `max(持久任务return_due_at,实际started_at+30分钟)`，剩余秒数向上取整且不低于0。
+前端以服务端时间差与单调时间逐秒递减，前台每30秒、切回页面时重同步；到0仍running
+时只显示处理中，不据此写done或泄露发现。正式归来仍由服务器确认。
+
 **12/05 当前正式候选覆盖：** `autonomy-v13` 的创建接受
 `{trigger:'auto',requestId:UUIDv4}`，同一事务创建、开始并登记持久任务，返回
 `{trip:Trip}` 且 `status=running`；原 UUID 重试回放原趟。每日按上海自然日最多5次、

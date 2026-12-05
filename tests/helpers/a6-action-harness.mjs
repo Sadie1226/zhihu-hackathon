@@ -95,9 +95,23 @@ export function tripActionsHarness({ advance, componentSource, dogId = 'dog_a' }
     for (const effect of effects.filter(Boolean)) effect.cleanup?.()
     for (const effect of effects.filter(Boolean)) effect.cleanup = effect.fn()
   }
+  function actionButton(node) {
+    if (!node || typeof node !== 'object') return null
+    if (node.type === 'button' && typeof node.props?.onClick === 'function') return node
+    for (const child of [node.props?.children].flat(Infinity)) {
+      const found = actionButton(child)
+      if (found) return found
+    }
+    return null
+  }
   return {
     mount, unmount, replayEffects, render,
-    click() { render().props.children[0].props.onClick() },
+    button() { return actionButton(render()) },
+    click() {
+      const button = actionButton(render())
+      if (!button) throw new Error('Departure action button is missing')
+      button.props.onClick()
+    },
     actionRef() { return slots.find(value => value?.current instanceof AbortController) },
     get commits() { return commits }, get changes() { return changes },
     get advancedIds() { return advancedIds }, get creates() { return creates },
