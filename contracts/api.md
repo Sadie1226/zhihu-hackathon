@@ -204,10 +204,20 @@ owner 优先 collection；同来源按 created_at 的实际时间倒序、id 升
 
 ### 3. 出行（c 实现）
 
+**12/05 当前正式候选覆盖：** `autonomy-v13` 的创建接受
+`{trigger:'auto',requestId:UUIDv4}`，同一事务创建、开始并登记持久任务，返回
+`{trip:Trip}` 且 `status=running`；原 UUID 重试回放原趟。每日按上海自然日最多5次、
+不再有最小出发间隔、同狗仅一趟活动旅途。`POST /api/trips/:id/advance {}` 在30分钟
+未到时只返回原 running/phase=waiting，未归来发现与正文不可读；公共 finish 不接受
+直接 done，failed/timeout 响应也不暴露提前准备的发现。到期后仍走原可信归来事务。
+`GET/POST /api/trips/plan` 读取/设置 `{enabled:boolean}`，自主时刻固定上海08:00/18:00，
+退出前台不关闭计划。`POST /api/trips/:id/early-return {}` 只在显式隔离开发权限下可用，
+生产404。完整运行/迁移/配对恢复见 `deploy/AUTONOMY-V13.md`。下方 C4 旧响应为历史兼容说明。
+
 ```
 POST /api/dogs/:id/trips
 入： { trigger: TripTrigger }       出：{ trip: Trip }         ← status=pending, seq 自动 +1
-错： CONFLICT（上海当日已出发两次、上次还没结束或入参不合法）、NOT_FOUND（狗不存在或不属于当前 session）
+错： CONFLICT（上海当日已出发五次、上次还没结束或入参不合法）、NOT_FOUND（狗不存在或不属于当前 session）
 ```
 
 ```
@@ -216,7 +226,7 @@ POST /api/trips/:id/start    入：{ }   出：{ trip: Trip, delivered: Exchange
 
 **C4 在同一事务内绑定快照、开始出发并投递。**
 
-1. 检查归属、状态、配额和间隔，使用固定事件事实派生新快照，将该版本写入 `trip_snapshot`。
+1. 检查归属、状态和当日配额，使用固定事件事实派生新快照，将该版本写入 `trip_snapshot`。
 2. 把 `status` 改成 `running`，写 `started_at`。
 3. 由既有投递器将本次到期的 exchange 逐条标为送达。
 
@@ -237,8 +247,8 @@ GET  /api/dogs/:id/trips?limit=10    出：{ trips: Trip[] }
 - `GET /api/trips/:id` 出参为 `{ trip: Trip }`，列表默认 `limit=10`，允许 1–100 整数，按 `seq DESC` 返回；空集合 `{ trips: [] }`。
 - 五个路由全部验证服务端会话与 owner 归属；缺少有效 Cookie、跨 owner、记录不存在均 HTTP 404 / `NOT_FOUND`。所有响应 `Cache-Control: no-store`，读取不触发状态更新或投递。
 - POST 接受 JSON 对象：创建只有 `trigger`，开始为 `{}`，结束只有 `status`。不接收 `session_id`、seq 或时间戳；不允许跨来源 POST。参数/状态/额度冲突均 HTTP 409 / `CONFLICT`；数据库不可用返回脱敏 HTTP 503 / `NETWORK`。成功 HTTP 200。
-- A 裁定：UTC 存储；自然日按上海固定 +8 小时切分，仅统计 `started_at IS NOT NULL`，`date(started_at, '+8 hours')` 为归属日。pending 不扣次数，failed/timeout 已出发则计数，跨午夜结束仍归出发日。每日上限 2；沿用 `TRIP_MIN_GAP_HOURS=6`，出发时检查间隔。
-- 创建在 `BEGIN IMMEDIATE` 内检查所有权、单个活跃任务和当日额度，分配 `MAX(seq)+1` 并插入。出发在同类事务内重新检查额度及间隔。派生、绑定、出发和投递中任一步失败都会整体回滚。派生所需历史缺少固定事实时返回 HTTP 409 / `CONFLICT`，并保留 pending。
+- A 裁定（12/05覆盖）：UTC 存储；自然日按上海固定 +8 小时切分，仅统计 `started_at IS NOT NULL`，`date(started_at, '+8 hours')` 为归属日。pending 不扣次数，failed/timeout 已出发则计数，跨午夜结束仍归出发日。每日上限5；取消最小出发间隔，同狗仍仅一趟活动旅途。autonomy-v13正常旅途从实际started_at至少等待30分钟；08:00/18:00上海时间自主计划与手动共享额度，错过班次不集中补跑。
+- 创建在 `BEGIN IMMEDIATE` 内检查所有权、单个活跃任务和当日额度，分配 `MAX(seq)+1` 并插入。出发在同类事务内重新检查额度。派生、绑定、出发和投递中任一步失败都会整体回滚。旧两步接口派生历史缺少固定事实时返回 HTTP409并保留pending；v13合并创建/开始/任务登记整体回滚，不留孤儿。
 - 重复 start：running 返回原 trip 和 `delivered: []`，不改 started_at、不再投递；终态不能重新开始。只有 running 可进入终态；重复相同终态返回既有数据且不改 ended_at，其他终态切换返回 CONFLICT。
 - finish 只读已有 finds（包含 assetPath），B 未接入前 `message: null`，不伪造发现；不写 replied_at 或 read_at。
 - `timeout` 可显式结束；自动超时毫秒数未获裁定，不设置默认值。服务端执行器可传 `timeoutIfDue(id, sessionId, timeoutMs)`，未传即禁用；C4 不启动调度器，不在 GET 中隐式结束任务。

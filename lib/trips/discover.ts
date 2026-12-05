@@ -1,8 +1,8 @@
-﻿import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { CATEGORY_KEYWORDS, INTEREST_CATEGORIES } from '../../contracts/types.ts'
 import type { InterestCategory } from '../../contracts/types.ts'
 import { readExperienceHistory } from '../adoption/a7-history.ts'
-import { resolveAuthContext } from '../auth/session.ts'
+import { resolveTripOwnerContext as resolveAuthContext } from './owner-context.ts'
 import type { PersonalityTag } from '../../contracts/types.ts'
 import { TripError } from './errors.ts'
 import type { OwnerFindScope } from './find-scope.ts'
@@ -53,9 +53,9 @@ export function createTripDiscoverySearch(db: DatabaseSync, provider?: SearchPro
     if (!profile) throw new TripError('NOT_FOUND', '这条记录不在这里')
     // Explicit wishes retain the existing search selection. Learned attention cannot displace them.
     const history = experience && !material && typeof trip.wishText !== 'string' ? readExperienceHistory(db, tripId, scope) : null
-    const initialAuth = scope instanceof Request ? resolveAuthContext(scope, db)?.tokenHash : null
+    const initialAuth = scope instanceof Request ? resolveAuthContext(scope, db,tripId)?.tokenHash : null
     const assertCurrent = () => {
-      if (scope instanceof Request && (!initialAuth || resolveAuthContext(scope, db)?.tokenHash !== initialAuth)) {
+      if (scope instanceof Request && (!initialAuth || resolveAuthContext(scope, db,tripId)?.tokenHash !== initialAuth)) {
         throw new TripError('NOT_FOUND', '这条记录不在这里')
       }
       const current = history && readExperienceHistory(db, tripId, scope)
@@ -70,9 +70,9 @@ export function createTripDiscoverySearch(db: DatabaseSync, provider?: SearchPro
         throw new TripError('CONFLICT', '这次出行的选择依据已变化，请重试')
       }
     }
-    const materialAuth = scope instanceof Request ? resolveAuthContext(scope, db)?.tokenHash : null
+    const materialAuth = scope instanceof Request ? resolveAuthContext(scope, db,tripId)?.tokenHash : null
     const assertMaterialCurrent = material ? () => {
-      if (scope instanceof Request && (!materialAuth || resolveAuthContext(scope, db)?.tokenHash !== materialAuth)) {
+      if (scope instanceof Request && (!materialAuth || resolveAuthContext(scope, db,tripId)?.tokenHash !== materialAuth)) {
         throw new TripError('NOT_FOUND', '这条记录不在这里')
       }
       assertTripReplyMaterial(db, material, scope)

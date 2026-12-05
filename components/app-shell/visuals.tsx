@@ -4,6 +4,7 @@ import type { StoredAssembly } from '@/contracts/types'
 import { useAppShell } from './shell'
 import s from './shell.module.css'
 import { isLegacyAssembly } from '@/contracts/assembly'
+import { identityCopy } from './identity-copy'
 
 export const assetRoot = '/assets/a5-v25'
 export function DogArt({
@@ -62,5 +63,6 @@ export function DogArt({
   )
 }
 export function TestBadge() {
-  return <p className={s.testBadge}>测试身份 · 模拟知乎资料 · 参考外观</p>
+  const { session } = useAppShell()
+  return <p className={s.testBadge}>{identityCopy(session?.provider).badge}</p>
 }

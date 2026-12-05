@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { resolveAuthContext } from '../auth/session.ts'
+import { resolveTripOwnerContext as resolveAuthContext,isBackgroundTripScope } from './owner-context.ts'
 import { TripError } from './errors.ts'
 import { createTripExecutor } from './executor.ts'
 import type { TripExecutionResult } from './executor.ts'
@@ -29,6 +29,7 @@ function scheduler(db: DatabaseSync, options: Options, now: () => Date, offline:
   const canReturn = (result: TripExecutionResult) => result.status === 'complete' || result.trip.status === 'done'
   return {
     async owner({ dogId, request, intentId, retryDiscovery }: OwnerTrigger): Promise<ScheduleResult> {
+      if(isBackgroundTripScope(request))throw missing()
       const auth = resolveAuthContext(request, db)
       if (!auth) throw missing()
       const c4 = createTripService(db, { now, authorizeOwner(targetDog, ownerId) {

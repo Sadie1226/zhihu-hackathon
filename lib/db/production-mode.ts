@@ -7,7 +7,7 @@ import { BUSY_TIMEOUT_MS, initializeDatabase } from './bootstrap.ts'
 /** Production is an explicit pairing, never an alias for a development candidate. */
 export function productionDatabaseMode(env: NodeJS.ProcessEnv = process.env): boolean {
   const mode = env.APP_DATABASE_MODE
-  if (mode === undefined || mode === 'default') return false
+  if (mode === undefined || mode === 'default' || mode === 'autonomy-v13') return false
   if (mode !== 'production-v12') throw new Error('Unknown APP_DATABASE_MODE')
   const path = env.DATABASE_PATH
   if (env.NODE_ENV !== 'production' || env.APP_IDENTITY_PROVIDER !== 'zhihu' ||

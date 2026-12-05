@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { TripTrigger } from '../../contracts/types.ts'
 import { assertOwnedDog, assertOwnedTrip, OwnershipError, resolveAuthContext } from '../auth/session.ts'
 import { createTripService, isTerminal, TripError } from './service.ts'
+import { autonomyAvailable } from './autonomy-state.ts'
 
 type Action = 'create' | 'start' | 'finish' | 'get' | 'list'
 const headers = { 'Cache-Control': 'no-store', Vary: 'Cookie' }
@@ -11,6 +12,7 @@ export async function handleTripRequest(request: Request, action: Action, id: st
   getDatabase: () => DatabaseSync): Promise<Response> {
   try {
     const db = getDatabase()
+    if(process.env.APP_DATABASE_MODE==='production-v12' && !['get','list'].includes(action)) invalid('此版本需先完成离线旅途升级，已有记录仍可查看。')
     const auth = resolveAuthContext(request, db)
     if (!auth) throw new TripError('NOT_FOUND', '这条记录不在这里')
     const url = new URL(request.url)
@@ -65,13 +67,14 @@ export async function handleTripRequest(request: Request, action: Action, id: st
               !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) {
             invalid('出行请求标识不符合约定')
           }
-          result = { trip: service.schedule(id, session, `ui:${body.requestId}`) }
-        } else result = { trip: service.create(id, session, body.trigger as TripTrigger) }
+          result = { trip: autonomyAvailable(db)?service.scheduleAndStart(id, session, `ui:${body.requestId}`):service.schedule(id, session, `ui:${body.requestId}`) }
+        } else result = { trip: autonomyAvailable(db)?service.createAndStart(id, session, body.trigger as TripTrigger):service.create(id, session, body.trigger as TripTrigger) }
         break
       case 'start': result = service.start(id, session); break
       case 'finish': {
         const status = body.status
         if (typeof status !== 'string' || !isTerminal(status)) return invalid('status 不符合契约')
+        if(autonomyAvailable(db) && status==='done')return invalid('归来由服务端确认，不能直接结束旅途。')
         result = service.finish(id, session, status); break
       }
     }

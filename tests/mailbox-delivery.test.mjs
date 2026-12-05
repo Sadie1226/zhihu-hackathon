@@ -41,7 +41,7 @@ test('seed dog seq 0→1 and 1→2 deliver through C4 only on actual start', { t
   at = '2026-11-21T03:00:00Z'
   const second = trips.create(seed, session, 'auto')
   assert.equal(second.seq, 2)
-  assert.throws(() => trips.start(second.id, session), { code: 'CONFLICT' })
+  assert.equal(trips.get(second.id,session).status,'pending','creation never delivers; no artificial six-hour blocker')
   assert.equal(timestamps('second').delivered_at, null)
   assert.equal(timestamps('overdue').delivered_at, null)
 

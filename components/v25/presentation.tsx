@@ -27,6 +27,7 @@ export function Frame({
   step: AdoptionStep
   children: ReactNode
 }) {
+  const { session } = useAppShell()
   return (
     <div data-v25="" data-step={step} className={step === 'home' ? 'home-page' : undefined}>
       <a className="skip" href="#content">
@@ -39,7 +40,7 @@ export function Frame({
           </Link>
           <span>一点点认识，一起过日子</span>
         </header>
-        <nav id="steps" aria-label="领养步骤">
+        {step !== 'home' && <nav id="steps" aria-label="领养步骤">
           <strong className="step-caption">领养流程 · 当前：{['知乎授权', '名字兴趣', '性格倾向', '三个词', '穿搭', '成为伙伴', '小屋'][steps.indexOf(step)]}</strong>
           {[
             '知乎授权',
@@ -58,11 +59,11 @@ export function Frame({
               0{i + 1} {text}
             </span>
           ))}
-        </nav>
+        </nav>}
         {children}
-        <p className="home-demo" data-development-note="">
+        {session?.provider === 'development' && <p className="home-demo" data-development-note="">
           测试身份 · 模拟知乎资料 · 参考看山；真实账号需重新领养
-        </p>
+        </p>}
       </div>
     </div>
   )

@@ -517,6 +517,8 @@ export function isDeliverable(
 /** 待回应邀请的上限。第 4 条不再生成邀请，改「它自己去了」；旧的移进手账，不删。 */
 export const MAX_WAITING_INVITATIONS = 3
 
-/** 一天出行两次（早晚各一，间隔 ≥6 小时）。演示用时间拨盘加速，不靠真实时钟。 */
-export const TRIPS_PER_DAY_MAX = 2
-export const TRIP_MIN_GAP_HOURS = 6
+/** 上海自然日每日最多五次；同狗仅一趟活动旅途，结束后可再次出发。 */
+export const TRIPS_PER_DAY_MAX = 5
+export const TRIP_MIN_GAP_HOURS = 0
+export const TRIP_MIN_WAIT_MINUTES = 30
+export const TRIP_AUTOMATIC_SHANGHAI_HOURS = [8, 18] as const

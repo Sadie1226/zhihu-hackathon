@@ -3,6 +3,7 @@ import type { Message } from '../../contracts/types.ts'
 import { assertOwnedTrip, OwnershipError, resolveAuthContext } from '../auth/session.ts'
 import { TripError } from '../trips/service.ts'
 import { blockedPair, closeoutDatabase } from '../closeout/access.ts'
+import { autonomyAvailable } from '../trips/autonomy-state.ts'
 
 const missing = (): never => { throw new TripError('NOT_FOUND', '这条记录不在这里') }
 const validId = (value: unknown): value is string => typeof value === 'string' && !!value && value === value.trim() &&
@@ -14,6 +15,11 @@ const validId = (value: unknown): value is string => typeof value === 'string' &
  */
 export function readTripMessage(db: DatabaseSync, tripId: string, sessionId: string): Message | null {
   if (!validId(tripId) || !validId(sessionId)) return missing()
+  if (autonomyAvailable(db)) {
+    const trip=db.prepare('SELECT t.status FROM trip t JOIN dog d ON d.id=t.dog_id WHERE t.id=? AND d.session_id=?').get(tripId,sessionId)
+    if(!trip)return missing()
+    if(trip.status!=='done')return null
+  }
   const row = db.prepare(`SELECT m.rowid AS messageRowid, m.id, m.trip_id AS tripId, m.text,
     m.mentions_find_id AS mentionsFindId, m.created_at AS createdAt, f.trip_id AS referenceTripId
     FROM trip t JOIN dog d ON d.id=t.dog_id

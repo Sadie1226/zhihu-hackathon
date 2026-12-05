@@ -31,7 +31,7 @@ export function createTripActionFlow(ports: Ports) {
   let retryTripId: string | null = null
   let createRequestId: string | null = null
   return {
-    async run(signal: AbortSignal): Promise<Result | null> {
+    async run(signal: AbortSignal, departureOnly = false): Promise<Result | null> {
       if (busy) return null
       busy = true
       try {
@@ -59,6 +59,15 @@ export function createTripActionFlow(ports: Ports) {
           current(signal)
           retryTripId = trip.id
           tripId = trip.id
+          // The normal timed journey accepts departure without doing discovery or
+          // returning in this browser action. A lost create reply retains its key.
+          if (departureOnly) {
+            if (['done', 'failed', 'timeout'].includes(trip.status)) {
+              retryTripId = null
+              createRequestId = null
+            }
+            return { trip, phase: 'accepted' }
+          }
         } else retryTripId = tripId
         current(signal)
         const result = await ports.advance(tripId, signal)

@@ -1,5 +1,5 @@
 'use client'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { api, useAppShell } from './shell'
 import { ReferenceActor } from '@/components/v25/presentation'
@@ -95,6 +95,7 @@ export function SettingsPanel({ active = true }: { active?: boolean }) {
         />
       </label>
       <p className="hint">开启后减少页面翻动和文字渐显，仍可直接阅读内容。</p>
+      {session?.dog && <AutonomySetting key={session.dog.id} active={active} />}
       {Preferences && session?.dog && <Preferences dogId={session.dog.id} reducedMotion={reducedMotion}
         active={active} onClose={closePanel} onCommitted={committed} />}
       <div className="settings-section">
@@ -114,4 +115,52 @@ export function SettingsPanel({ active = true }: { active?: boolean }) {
       </div>
     </>
   )
+}
+
+function AutonomySetting({ active }: { active: boolean }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [available, setAvailable] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const epoch = useRef(0)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => {
+    if (!active) return
+    const generation = ++epoch.current
+    const controller = new AbortController()
+    setEnabled(null); setBusy(false)
+    void api<{ advance: boolean; autonomy?: boolean }>('/api/trips/capabilities', undefined, 'GET', controller.signal)
+      .then(async capabilities => {
+        if (controller.signal.aborted || generation !== epoch.current) return
+        if (!capabilities.autonomy) { setAvailable(false); return }
+        setAvailable(true)
+        const plan = await api<{ enabled: boolean }>('/api/trips/plan', undefined, 'GET', controller.signal)
+        if (typeof plan.enabled !== 'boolean') throw new Error('Invalid plan response')
+        if (!controller.signal.aborted && generation === epoch.current) { setEnabled(plan.enabled); setError('') }
+      }).catch(() => { if (!controller.signal.aborted && generation === epoch.current) setError('自主计划暂时没读到，可以重新读取。') })
+    return () => { epoch.current += 1; controller.abort(); pending.current?.abort(); pending.current = null }
+  }, [active, revision])
+  async function toggle() {
+    if (busy || enabled === null) return
+    const generation = epoch.current, controller = new AbortController()
+    pending.current = controller
+    setBusy(true); setError('')
+    try {
+      const plan = await api<{ enabled: boolean }>('/api/trips/plan', { enabled: !enabled }, 'POST', controller.signal)
+      if (typeof plan.enabled !== 'boolean') throw new Error('Invalid plan response')
+      if (!controller.signal.aborted && generation === epoch.current) setEnabled(plan.enabled)
+    } catch { if (!controller.signal.aborted && generation === epoch.current) setError('计划暂时没保存，请重新读取后再试。') }
+    finally { if (pending.current === controller) pending.current = null; if (generation === epoch.current) setBusy(false) }
+  }
+  if (!available && !error) return null
+  return <section className="settings-section" aria-label="自主出发计划">
+    <h3>自主出发</h3>
+    <p>北京时间08:00、18:00，它会按计划出门。每天最多5次，与手动出发共用额度；已有旅途时不另开一趟。</p>
+    <label className="setting-row"><span>允许按计划自己出门</span>
+      <input type="checkbox" checked={enabled === true} disabled={busy || enabled === null} onChange={() => void toggle()} />
+    </label>
+    <p className="hint">退出登录后计划仍会继续。关闭只暂停自主任务，手动出发仍可使用；已保存的经历会保留。</p>
+    {error && <p role="alert">{error} <button type="button" onClick={() => setRevision(value => value + 1)}>重读自主计划</button></p>}
+  </section>
 }

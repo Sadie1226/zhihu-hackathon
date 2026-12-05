@@ -5,6 +5,7 @@ import { createTripExecutor } from './executor.ts'
 import { createTripReturn } from './return.ts'
 import { TripError } from './errors.ts'
 import type { SearchProvider } from './search-proof.ts'
+import { returnIsDue, autonomyAvailable } from './autonomy-state.ts'
 
 const headers = { 'Cache-Control': 'no-store', Vary: 'Cookie' }
 type Options = { provider?: SearchProvider; now?: () => Date }
@@ -13,6 +14,7 @@ type Options = { provider?: SearchProvider; now?: () => Date }
 export function createTripAdvanceHandler(db: DatabaseSync, options: Options = {}) {
   return async (request: Request, tripId: string): Promise<Response> => {
     try {
+      if(process.env.APP_DATABASE_MODE==='production-v12')throw new TripError('CONFLICT','需先完成离线旅途升级。')
       const url = new URL(request.url)
       const origin = request.headers.has('host') ? `${url.protocol}//${request.headers.get('host')}` : url.origin
       if (request.method !== 'POST' || url.search || request.headers.get('sec-fetch-site') === 'cross-site' ||
@@ -29,6 +31,13 @@ export function createTripAdvanceHandler(db: DatabaseSync, options: Options = {}
       const current = resolveAuthContext(request, db)
       if (!current || current.tokenHash !== initial.tokenHash) throw new TripError('NOT_FOUND', '这条记录不在这里')
       assertOwnedTrip(db, tripId, current)
+      const currentTrip = db.prepare('SELECT status,started_at FROM trip WHERE id=?').get(tripId)!
+      if (autonomyAvailable(db) && currentTrip.status==='running' &&
+          !returnIsDue(db,tripId,(options.now?.()??new Date()).toISOString())) {
+        // Background preparation owns discovery; an impatient browser cannot force a return.
+        const { createTripService } = await import('./service.ts')
+        return Response.json({trip:createTripService(db).get(tripId,current.ownerId),phase:'waiting'},{headers})
+      }
       const trip = db.prepare('SELECT dog_id FROM trip WHERE id=?').get(tripId)!
       const executor = createTripExecutor(db, options)
       const discovery = await executor.owner({ action: 'resume', tripId, dogId: String(trip.dog_id), request, retryDiscovery: true })

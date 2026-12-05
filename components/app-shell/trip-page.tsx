@@ -103,6 +103,12 @@ function TripPageBody() {
     {error && trip && <p>以下是本次页面先前读到的记录，当前状态尚未确认。</p>}
     {session?.dog && <TripActions key={`${session.dog.id}:${session.draftScope ?? ''}`}
       dogId={session.dog.id} trip={trip} disabled={loading || !!error} onChanged={retry} />}
+    {trip?.status === 'running' && <section className={s.card} aria-label="在途等待">
+      <h2>给路上的它一点时间</h2>
+      <p>这趟已经出发，至少会在路上待半小时。发现准备好后，它会带着见闻回来。</p>
+      <p>你可以先回小屋，或关闭页面。回来时仍会读到同一趟旅途。</p>
+      <Link href="/home">先回小屋坐一会儿</Link>
+    </section>}
     <div className={`${s.stage} ${s.tripStage}`} style={{ aspectRatio: `${canvas.width}/${canvas.height}` }}>
       {scene && <img key={`${scene}:${sceneRetry}`} className={s.tripBackdrop} src={scene} style={{ objectPosition: visual?.objectPosition }}
         onLoad={() => setSceneError(null)} onError={() => setSceneError(scene)} alt={returned ? '归来场景' : '旅途场景'} />}
@@ -110,7 +116,7 @@ function TripPageBody() {
         <Dog assembly={session.dog.assembly} reducedMotion={reducedMotion} />
       </div>}
       {!scene && <div><p>{loading || (error && !trip) ? '等出行记录读出来，再看看它的近况。' : returned ? '它已经回来了。' : interrupted ? '这趟没有正常结束，出行记录仍会保留。' : trip ? '给路上的它留一点安静。' : '它还在家里。'}</p>
-        <p className={s.muted}>开发预览 · 旅途画面仍在准备中</p></div>}
+        <p className={s.muted}>旅途画面暂未载入，已保存的记录仍会保留。</p></div>}
     </div>
     {scene && sceneError === scene && <p role="alert">场景暂时没载入。<button onClick={() => setSceneRetry(v => v + 1)}>重试场景</button></p>}
     {scene && visual?.illustrative && <p className={s.muted}>示意背景 · 不代表本趟实际地点</p>}

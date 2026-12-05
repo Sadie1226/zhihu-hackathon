@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Find, InterestCategory, Message } from '../../contracts/types.ts'
-import { resolveAuthContext } from '../auth/session.ts'
+import { resolveTripOwnerContext as resolveAuthContext } from './owner-context.ts'
 import { readReplyMaterialSourceForOwner, ReplyMaterialContractError } from '../replies/material-contract.ts'
 import type { ReplyMaterialRow } from '../replies/material-contract.ts'
 import { extractReplyMaterial } from '../replies/material.ts'
@@ -27,7 +27,7 @@ function transaction(db: DatabaseSync): void {
  if (!db.isTransaction) throw new Error('Reply material use requires caller transaction')
 }
 function ownedTrip(db: DatabaseSync, tripId: string, scope: Scope): TripScope {
- const owner = typeof scope === 'string' ? scope : resolveAuthContext(scope, db)?.ownerId
+ const owner = typeof scope === 'string' ? scope : resolveAuthContext(scope, db, tripId)?.ownerId
  if (!owner) return missing()
  const row = db.prepare(`SELECT t.*,d.owner_id FROM trip t JOIN dog d ON d.id=t.dog_id
   WHERE t.id=? AND d.owner_id=? AND d.is_sample=0`).get(tripId, owner) as TripScope | undefined

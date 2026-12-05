@@ -15,7 +15,6 @@ const seedSql = readFileSync('team/2026-11-17/d/1117-d2b-种子狗装配单-v1.s
 const seed = 'dog_seed_07'
 const other = 'dog_seed_01'
 const firstAt = '2026-11-24T00:00:00.000Z'
-const sixHours = '2026-11-24T06:00:00.000Z'
 const tripRows = db => db.prepare('SELECT * FROM trip ORDER BY dog_id, seq').all()
 const exchange = (db, id) => ({ ...db.prepare(
   'SELECT delivered_at, replied_at, read_at FROM exchange WHERE id = ?').get(id) })
@@ -33,7 +32,7 @@ function setup(t) {
   return { db, path, clock, runner }
 }
 
-test('D seed roster: seq 0→1→2 through C4, delayed delivery, gap, Shanghai quota and persisted history', t => {
+test('D seed roster: seq 0→1→2 through C4, delayed delivery, no gap and persisted history', t => {
   const { db, path, clock, runner } = setup(t)
   const sender = ownedDog(db, 'sender')
   const beforeDogs = db.prepare('SELECT * FROM dog ORDER BY id').all()
@@ -70,24 +69,24 @@ test('D seed roster: seq 0→1→2 through C4, delayed delivery, gap, Shanghai q
   clock.at = '2026-11-24T05:59:59.999Z'
   const secondPending = second.create()
   assert.equal(secondPending.seq, 2)
-  assert.throws(() => second.start(), { code: 'CONFLICT', message: /6 小时/ })
+  const secondAt=clock.at
   assert.deepEqual(second.create(), secondPending)
   assert.equal(exchange(db, 'due-second').delivered_at, null)
-  clock.at = sixHours
   const secondStart = second.start()
   assert.deepEqual(secondStart.delivered.map(row => row.id), ['due-second'])
-  assert.equal(secondStart.trip.startedAt, sixHours)
+  assert.equal(secondStart.trip.startedAt, secondAt)
   assert.deepEqual(second.start(), { trip: secondStart.trip, delivered: [] })
   const secondDone = second.finish('done').trip
 
   clock.at = '2026-11-24T12:00:00.000Z'
-  assert.throws(() => runner(seed, 'seed-test:003').create(), { code: 'CONFLICT', message: /两次/ })
-  for (const [id, at] of [['due-first', firstAt], ['due-second', sixHours]]) {
+  const third=runner(seed, 'seed-test:003').create()
+  assert.equal(third.status,'pending','third trip is within the new daily five limit')
+  for (const [id, at] of [['due-first', firstAt], ['due-second', secondAt]]) {
     assert.deepEqual(exchange(db, id), { delivered_at: at, replied_at: null, read_at: null })
   }
   assert.deepEqual(db.prepare('SELECT * FROM dog ORDER BY id').all(), beforeDogs)
   assert.equal(db.prepare('SELECT count(*) n FROM reply').get().n, 0)
-  assert.equal(tripRows(db).length, 2)
+  assert.equal(tripRows(db).length, 3)
 
   db.close()
   const reopened = openDatabase(path)
@@ -95,7 +94,7 @@ test('D seed roster: seq 0→1→2 through C4, delayed delivery, gap, Shanghai q
     const replay = createSeedTripRunner(reopened, { now: () => assert.fail('terminal retry read the clock') })
     assert.deepEqual(replay(seed, 'seed-test:001').create(), done)
     assert.deepEqual(replay(seed, 'seed-test:002').create(), secondDone)
-    assert.equal(tripRows(reopened).length, 2)
+    assert.equal(tripRows(reopened).length, 3)
 
     const evidence = reopened.prepare(`
       SELECT d.id AS dogId, t.id AS tripId, t.seq, t.status, t.started_at AS startedAt,
@@ -104,8 +103,8 @@ test('D seed roster: seq 0→1→2 through C4, delayed delivery, gap, Shanghai q
       LEFT JOIN trip_event te ON te.trip_id = t.id AND te.dog_id = d.id
       LEFT JOIN event e ON e.id = te.event_id
       WHERE d.is_sample = 1 ORDER BY d.id, t.seq`).all().map(row => ({ ...row }))
-    assert.deepEqual(evidence, [done, secondDone].map(trip => ({
-      dogId: seed, tripId: trip.id, seq: trip.seq, status: 'done',
+    assert.deepEqual(evidence, [done, secondDone,third].map(trip => ({
+      dogId: seed, tripId: trip.id, seq: trip.seq, status: trip.status,
       startedAt: trip.startedAt, eventCode: null, happenedAt: null,
     })))
     t.diagnostic('D5 evidence (isolated SQLite test): ' + JSON.stringify(evidence))

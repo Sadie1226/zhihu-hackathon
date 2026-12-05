@@ -10,6 +10,7 @@ import type { MemberFilter, ReceiptScope } from './discovery-receipt.ts'
 import { TripError } from './errors.ts'
 import { readBlockedTopics, readOwnerFindTrip } from './find-scope.ts'
 import type { OwnerFindScope, SeedFindScope } from './find-scope.ts'
+import { autonomyAvailable } from './autonomy-state.ts'
 import { readOccurrenceFact } from './occurrence-facts.ts'
 import { isFreshSearchTime } from './search-cache.ts'
 import { requireSeedDiscoveryTrip } from './seed-event-scope.ts'
@@ -396,6 +397,9 @@ export function handleFindsRequest(request: Request, tripId: string, getDatabase
     if (!auth) return missing()
     const db = getDatabase()
     assertOwnedTrip(db, tripId, auth)
+    if (autonomyAvailable(db) && db.prepare('SELECT status FROM trip WHERE id=?').get(tripId)?.status !== 'done') {
+      return Response.json({finds:[]},{headers})
+    }
     return Response.json({ finds: createFindStore(db).list(tripId, auth.ownerId) }, { headers })
   } catch (error) {
     if (error instanceof OwnershipError) return Response.json({ code: error.code, detail: error.message, retriable: false },

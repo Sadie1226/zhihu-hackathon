@@ -109,17 +109,22 @@ test('delivery failure rolls back start and every exchange in the same transacti
   assert.equal(service.start(trip.id, 'session-a').delivered.length, 2)
 })
 
-test('Shanghai day uses starts, counts failed/timeout, resets at 16:00 UTC and enforces 6h gap', t => {
+test('Shanghai day counts five starts including failed/timeout, resets at 16:00 UTC and has no departure gap', t => {
   const { service, db, at } = setup(t)
   at('2026-11-16T16:00:00Z') // Shanghai Nov 17 00:00
   const first = service.create('dog-a', 'session-a', 'auto')
   service.start(first.id, 'session-a'); service.finish(first.id, 'session-a', 'timeout')
   at('2026-11-16T21:59:59Z')
   const second = service.create('dog-a', 'session-a', 'auto')
-  assert.throws(() => service.start(second.id, 'session-a'), isConflict)
+  service.start(second.id, 'session-a')
   at('2026-11-16T22:00:00Z')
-  service.start(second.id, 'session-a'); service.finish(second.id, 'session-a', 'failed')
+  service.finish(second.id, 'session-a', 'failed')
   assert.equal(startsOnShanghaiDay(db, 'dog-a', '2026-11-17T15:59:59Z'), 2)
+  for(let i=0;i<3;i++){
+    const extra=service.create('dog-a','session-a','auto')
+    service.start(extra.id,'session-a');service.finish(extra.id,'session-a','failed')
+  }
+  assert.equal(startsOnShanghaiDay(db,'dog-a','2026-11-17T15:59:59Z'),5)
   at('2026-11-17T15:59:59Z')
   assert.throws(() => service.create('dog-a', 'session-a', 'auto'), isConflict)
   at('2026-11-17T16:00:00Z')
@@ -144,7 +149,7 @@ test('start rechecks quota inside its transaction for pre-created pending tasks'
   const { service, db } = setup(t)
   const pending = service.create('dog-a', 'session-a', 'auto')
   // Simulate previously imported history after this pending task was created.
-  for (const [seq, time] of [[2, '2026-11-16T16:00:00Z'], [3, '2026-11-16T22:00:00Z']]) {
+  for (const [seq, time] of [[2, '2026-11-16T16:00:00Z'], [3, '2026-11-16T22:00:00Z'],[4,'2026-11-16T23:00:00Z'],[5,'2026-11-16T23:01:00Z'],[6,'2026-11-16T23:02:00Z']]) {
     db.prepare(`INSERT INTO trip(id,dog_id,seq,status,trigger,created_at,started_at,ended_at)
       VALUES(?,'dog-a',?,'done','auto',?,?,?)`).run(`history-${seq}`, seq, time, time, time)
   }

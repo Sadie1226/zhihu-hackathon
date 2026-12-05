@@ -41,8 +41,8 @@ test('A6 lost create response key replays original completed journey and never b
   assert.equal((await replay.json()).trip.id, trip.id)
   assert.equal(db.prepare('SELECT count(*) n FROM trip').get().n, 1)
   assert.equal((await create(other)).status, 404)
-  assert.equal((await create(owner, { trigger: 'auto', requestId: randomUUID() })).status, 409)
-  assert.equal(db.prepare('SELECT count(*) n FROM trip').get().n, 1, 'new intent cannot leave pending row when gap is unmet')
+  assert.equal((await create(owner, { trigger: 'auto', requestId: randomUUID() })).status, 200)
+  assert.equal(db.prepare('SELECT count(*) n FROM trip').get().n, 2, 'new intent is allowed immediately after the previous trip ends')
   for (const bad of [{ trigger: 'wish', requestId }, { trigger: 'auto', requestId: 'bad' }, { ...body, materialId: 'no' }]) {
     assert.equal((await create(owner, bad)).status, 409)
   }

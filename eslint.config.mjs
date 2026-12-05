@@ -41,7 +41,7 @@ export default defineConfig([
   {
     // d7 取证脚本要起真服务、打真 HTTP，用的是 Node 内置的 fetch/AbortSignal。
     // 这类脚本不该因为「没声明全局」就进不了 lint —— 那等于自己给自己留盲区。
-    files: ['scripts/d7/**/*.mjs', 'scripts/d9/**/*.mjs', 'scripts/d5-a4/**/*.mjs', 'scripts/a6/**/*.mjs'],
+    files: ['scripts/d7/**/*.mjs', 'scripts/d9/**/*.mjs', 'scripts/d5-a4/**/*.mjs', 'scripts/a6/**/*.mjs', 'scripts/a13/**/*.mjs', 'scripts/autonomy/**/*.mjs'],
     languageOptions: {
       globals: {
         fetch: 'readonly', AbortSignal: 'readonly',
