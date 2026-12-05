@@ -196,6 +196,21 @@ test('expired provider token requires reauthorization without fetching with call
   assert.equal(f.calls.length, 2)
 })
 
+test('partial collection rate limit is reported safely and JSON headers are present', async t => {
+  const f = fixture(t, async (url, init) => {
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'test-token', expires_in: 3600 })
+    if (url.endsWith('/user')) return new Response(`{"uid":${uid}}`)
+    assert.equal(init.headers['Content-Type'], 'application/json')
+    return url.includes('/collections?') ? Response.json({ Code: 30001, Message: 'private upstream detail' })
+      : Response.json({ Code: 0, Data: { Items: [] } })
+  })
+  const view = await f.oauth.readProfile(requestWith(appCookie(await callback(f, begin(f)))), f.db)
+  assert.equal(view.source, 'zhihu')
+  assert.deepEqual(view.sections.collections, { status: 'error', reason: 'rate_limited' })
+  assert.equal(view.sections.contents.status, 'empty')
+  assert.ok(!JSON.stringify(view).includes('private upstream detail'))
+})
+
 test('revoking an existing app session while authorization is in flight refuses replacement login', async t => {
   const f = fixture(t), cookie = appCookie(await callback(f, begin(f)))
   let release

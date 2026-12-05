@@ -426,6 +426,7 @@ export default function AdoptPage() {
             {i > 0 && <br />}
             {sectionNames[key as keyof typeof sectionNames]}：
             {sectionStatus[value.status]}
+            {value.reason && `（${({ rate_limited: '平台限流，请稍后重试', quota: '平台额度不足', network: '请求超时或网络异常', invalid_response: '接口响应格式异常', provider_error: '平台接口暂时异常' })[value.reason]}）`}
           </span>
         ))}
       </>
@@ -467,9 +468,9 @@ export default function AdoptPage() {
               auth === 'reading'
                 ? '账号身份已确认'
                 : auth === 'partial'
-                  ? '读取结果 · 模拟资料'
+                  ? profile?.source === 'zhihu' ? '读取结果 · 知乎授权资料' : '读取结果 · 模拟资料'
                   : auth === 'success'
-                    ? '测试账号 · 已进入'
+                    ? profile?.source === 'zhihu' ? '知乎账号 · 已确认' : '测试账号 · 已进入'
                     : auth === 'empty'
                       ? '没有内容 ≠ 读取失败'
                       : auth === 'waiting'
@@ -846,7 +847,8 @@ export default function AdoptPage() {
                     <p>
                       {draft.tendencies[dimension] !== 0
                         ? '参考了你手动选择的倾向。'
-                        : '这一维参考了模拟资料，未进行真实知乎分析。'}
+                        : generation?.source === 'zhihu' ? '这一维由规则补齐，尚未进行语义分析。'
+                          : '这一维参考了模拟资料，未进行真实知乎分析。'}
                     </p>
                   </article>
                 )
@@ -856,7 +858,7 @@ export default function AdoptPage() {
               你的手动倾向优先；三个词来自不同维度，外观仍由你自由挑选。
             </Stationery>
             <p className="fine">
-              模拟资料生成 · 未读取真实知乎数据
+              {generation?.source === 'zhihu' ? '知乎授权资料版本与手动倾向生成 · 未进行内容语义分析' : '模拟资料生成 · 未读取真实知乎数据'}
               {failures?.length ? ' · 资料读取失败的部分未作为空数据使用' : ''}
             </p>
             {actions(

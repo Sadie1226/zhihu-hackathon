@@ -11,6 +11,13 @@ type Dependencies = { env?: () => Environment; fetch?: typeof fetch; now?: () =>
 const commonHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Vary: 'Cookie' }
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const privateFailure = () => new Error('知乎授权资料暂时不可用，请重新授权后再试')
+class ProviderReadFailure extends Error {
+  readonly reason: 'rate_limited' | 'quota' | 'network' | 'invalid_response' | 'provider_error'
+  constructor(reason: ProviderReadFailure['reason']) {
+    super('知乎资料读取暂未完成')
+    this.reason = reason
+  }
+}
 class ProviderAuthFailure extends Error {}
 
 function configuration(env: Environment): Config | null {
@@ -90,14 +97,17 @@ export function createZhihuOAuth(deps: Dependencies = {}) {
     try {
       const response = await transport(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(deps.timeoutMs ?? 10_000) })
       if (response.status === 401 || response.status === 403) throw new ProviderAuthFailure()
-      if (!response.ok) throw privateFailure()
+      if (response.status === 429) throw new ProviderReadFailure('rate_limited')
+      if (!response.ok) throw new ProviderReadFailure('provider_error')
       const payload = parsePayload(await response.text())
       if ([20001, 401, 403].includes(Number(payload.code ?? payload.Code))) throw new ProviderAuthFailure()
-      if (!success(payload)) throw privateFailure()
+      if (Number(payload.code ?? payload.Code) === 30001) throw new ProviderReadFailure('rate_limited')
+      if (Number(payload.code ?? payload.Code) === 30002) throw new ProviderReadFailure('quota')
+      if (!success(payload)) throw new ProviderReadFailure('provider_error')
       return payload
     } catch (error) {
-      if (error instanceof ProviderAuthFailure) throw error
-      throw privateFailure()
+      if (error instanceof ProviderAuthFailure || error instanceof ProviderReadFailure) throw error
+      throw new ProviderReadFailure(error instanceof SyntaxError ? 'invalid_response' : 'network')
     }
   }
   function start(request: Request, db: DatabaseSync): Response {
@@ -177,9 +187,9 @@ export function createZhihuOAuth(deps: Dependencies = {}) {
       if (name === 'contents') for (const [k, v] of Object.entries({ ContentType: 'all', SortField: 'ts', SortOrder: 'desc' })) url.searchParams.set(k, v)
       try {
         const result = await requestPayload(url.href, { headers: { Authorization: `Bearer ${config.accessSecret}`, 'X-OAuth-Token': grant.token,
-          'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)) } })
+          'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)), 'Content-Type': 'application/json' } })
         const data = record(result.Data), items = data?.Items
-        if (!Array.isArray(items)) throw privateFailure()
+        if (!Array.isArray(items)) throw new ProviderReadFailure('invalid_response')
         sections[name] = { status: items.length ? 'ok' : 'empty', count: Math.min(items.length, 1) }
         observations.push([name, items.slice(0, 1)])
       } catch (error) {
@@ -187,7 +197,7 @@ export function createZhihuOAuth(deps: Dependencies = {}) {
           grants.delete(auth.tokenHash)
           throw privateFailure()
         }
-        sections[name] = { status: 'error' }
+        sections[name] = { status: 'error', reason: error instanceof ProviderReadFailure ? error.reason : 'provider_error' }
       }
     }
     // No grant survives logout/revocation while upstream reads were in flight.
