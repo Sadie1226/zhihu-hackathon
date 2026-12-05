@@ -18,12 +18,11 @@ all OAuth configuration. Do not delete/reset the real database or rewrite old Tr
 - Logging out ends the front-end session, not the durable autonomous plan. Settings
   exposes the authenticated plan switch. Disabled plans stop autonomous claims and
   revoke in-flight autonomous authorization; explicit manual journeys may still finish.
-- Owner chat save and AI generation are independent operations. Missing model configuration
-  reports saved/unavailable. Actual AI replies and generation claims persist; model failure
-  retries the same saved message, at most five attempts. Current blocked topics filter saved
-  AI projections and subsequent AI context. Chat does not create wishes or tasks.
+- Owner chat saves and privately reads the owner's text only. There is no model call,
+  generated reply or reply retry. The retired reply endpoint returns404; historical
+  candidate reply rows remain untouched and are never projected. Chat does not create wishes or tasks.
 - Return sharing retains the validated deterministic B5 composer over persisted findings;
-  it is not the chat model. The returned page labels this accurately. Personality dimensions
+  it does not call a model. The returned page labels this accurately. Personality dimensions
   without semantic analysis and pre-rendered illustrative scenes keep their source labels.
 
 ## Isolated development
@@ -40,7 +39,7 @@ npm.cmd run dev
 ```
 
 Run `node scripts/autonomy/worker.mjs` in a second terminal with the same environment.
-Use private real provider settings when testing real search/model calls. Without them,
+Use private real provider settings when testing real search calls. Without them,
 the application reports actual unavailable/failed states; it does not invent results.
 `--once` performs one bounded tick. `--health` reports schema/plan/task counts only.
 
@@ -66,7 +65,7 @@ They were not executed against the activity database by this delivery.
 4. Independently compare every old table/row, identities, Dog appearance, Trip/Find/Message,
    Exchange/Reply/material rows and uploaded-photo linkage. Reject unexpected differences.
 5. Point the candidate's private environment to the new v13 copy using autonomy.env.example.
-   Preserve all existing OAuth/provider keys. Check configured chat endpoint/model privately.
+   Preserve all existing OAuth/search provider keys. Do not configure a chat model.
    Verify the Node binary path in BOTH service units before installation. This target
    currently resolves Node24.11.1 to `/usr/local/bin/node`, as used by the worker template.
 6. Start one application instance; health/OAuth/session/private-read checks first, then

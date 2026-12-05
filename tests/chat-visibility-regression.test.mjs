@@ -1,62 +1,55 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mailboxDatabase, ownedDog } from '../tests/helpers/mailbox-fixtures.mjs'
-import { a4Migrations } from '../lib/db/migrations-a4.ts'
-import { CHAT_REPLY_SQL } from '../lib/messages/chat-schema.ts'
+import { readFileSync } from 'node:fs'
+import { mailboxDatabase, ownedDog } from './helpers/mailbox-fixtures.mjs'
+import { autonomyMigrations } from '../lib/db/migrations-autonomy.ts'
 import { createChatHandlers } from '../lib/messages/chat-http.ts'
+import { POST as retiredReply } from '../app/api/chat/reply/route.ts'
 
-function fixture(t) {
-  const { db } = mailboxDatabase(t, a4Migrations)
-  db.exec(CHAT_REPLY_SQL)
-  const owner = ownedDog(db, 'review_owner')
-  const handlers = createChatHandlers(db, { model: { name: 'local-synthetic', generate: async () => '今天看到蜘蛛的故事。' } })
-  return { db, owner, handlers }
-}
-function request(actor, data, route = '/api/chat') {
-  return new Request('http://local.test' + route, { method: data === undefined ? 'GET' : 'POST',
-    headers: { cookie: actor.cookie, 'Content-Type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data) })
-}
-async function save(f) {
-  const response = await f.handlers.save(request(f.owner, { dogId: f.owner.id, text: '说个故事', clientMessageId: 'review_one' }))
-  assert.equal(response.status, 200)
-  return response.json()
-}
-
-test('review regression: an already saved AI reply must be hidden after the owner blocks its topic', async t => {
-  const f = fixture(t), saved = await save(f)
-  const body = { dogId: f.owner.id, chatId: saved.id }
-  const first = await (await f.handlers.reply(request(f.owner, body, '/api/chat/reply'))).json()
-  assert.equal(first.reply.status, 'done')
-  f.db.prepare('UPDATE dog SET blocked_topics=? WHERE id=?').run('["蜘蛛"]', f.owner.id)
-  const history = await (await f.handlers.history(request(f.owner, undefined, `/api/chat?dogId=${f.owner.id}`))).json()
-  const replay = await (await f.handlers.reply(request(f.owner, body, '/api/chat/reply'))).json()
-  console.log(JSON.stringify({ observed: 'blocked-done-reply', history: history.messages[0].reply, replay: replay.reply }))
-  assert.equal(history.messages[0].reply.text, null, 'history may not expose a newly blocked topic')
-  assert.equal(replay.reply.text, null, 'replay may not expose a newly blocked topic')
-  const captured = []
-  const safe = createChatHandlers(f.db, { model: { name: 'synthetic-safe', generate: async input => {
-    captured.push(...input.history.filter(message => message.role === 'assistant').map(message => message.content))
-    return '我在这里。'
-  } } })
-  const second = await (await safe.save(request(f.owner, { dogId: f.owner.id, text: '今天想坐一会儿', clientMessageId: 'review_second' }))).json()
-  const secondReply = await (await safe.reply(request(f.owner, { dogId: f.owner.id, chatId: second.id }, '/api/chat/reply'))).json()
-  assert.equal(secondReply.reply.status, 'done')
-  assert.equal(captured.some(text => text.includes('蜘蛛')), false, 'blocked old AI text may not enter another model call')
+test('owner-only chat never projects or mutates retained legacy replies across older history pages',async t=>{
+  const {db}=mailboxDatabase(t,autonomyMigrations),owner=ownedDog(db,'owner_only')
+  const handlers=createChatHandlers(db)
+  const request=(body,query='')=>new Request('http://local.test/api/chat'+query,{method:body?'POST':'GET',headers:{cookie:owner.cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})})
+  const saved=[]
+  for(let i=0;i<43;i++) {
+    const response=await handlers.save(request({dogId:owner.id,text:'主人原文'+i,clientMessageId:'owner_'+i}))
+    assert.equal(response.status,200);saved.push(await response.json())
+  }
+  const at=new Date().toISOString()
+  db.prepare(`INSERT INTO chat_reply(message_id,status,claim_id,lease_until,attempts,reply_text,model_name,created_at,updated_at)
+    VALUES(?,'done',NULL,NULL,1,?,?,?,?)`).run(saved[0].id,'旧候选回复不得显示','legacy',at,at)
+  const legacy=db.prepare('SELECT * FROM chat_reply').all()
+  const first=await (await handlers.history(request(null,`?dogId=${owner.id}`))).json()
+  const second=await (await handlers.history(request(null,`?dogId=${owner.id}&before=${first.nextBefore}`))).json()
+  assert.equal(first.messages.length,40);assert.equal(second.messages.length,3)
+  assert.equal(new Set([...first.messages,...second.messages].map(row=>row.id)).size,43)
+  for(const item of [...first.messages,...second.messages])assert.deepEqual(Object.keys(item).sort(),['createdAt','dogId','id','text'])
+  assert.doesNotMatch(JSON.stringify([first,second]),/旧候选回复不得显示|modelConfigured|reply_text|"reply"/)
+  assert.deepEqual(db.prepare('SELECT * FROM chat_reply').all(),legacy,'legacy storage stays untouched')
 })
 
-test('review regression: invalid model configuration must not make saved owner history unavailable', async t => {
-  const f = fixture(t)
-  await save(f)
-  const names = ['CHAT_MODEL_BASE_URL', 'CHAT_MODEL_API_KEY', 'CHAT_MODEL_NAME']
-  const previous = names.map(name => process.env[name])
+test('owner save/history ignore model configuration with zero outgoing calls; retired endpoint is unconditional404',async t=>{
+  const {db}=mailboxDatabase(t,autonomyMigrations),owner=ownedDog(db,'offline_owner')
+  const handlers=createChatHandlers(db),original=globalThis.fetch
+  const names=['CHAT_MODEL_BASE_URL','CHAT_MODEL_API_KEY','CHAT_MODEL_NAME'],previous=names.map(name=>process.env[name])
+  let network=0
+  globalThis.fetch=async()=>{network++;throw new Error('No external network permitted')}
+  Object.assign(process.env,{CHAT_MODEL_BASE_URL:'not-a-url',CHAT_MODEL_API_KEY:'unused-synthetic',CHAT_MODEL_NAME:'unused'})
   try {
-    process.env.CHAT_MODEL_BASE_URL = 'not-a-url'
-    process.env.CHAT_MODEL_API_KEY = 'synthetic-key'
-    process.env.CHAT_MODEL_NAME = 'synthetic-model'
-    const response = await createChatHandlers(f.db).history(request(f.owner, undefined, `/api/chat?dogId=${f.owner.id}`))
-    console.log(JSON.stringify({ observed: 'invalid-model-config-history', status: response.status, body: await response.clone().json() }))
-    assert.equal(response.status, 200, 'durable history must remain readable')
-  } finally {
-    names.forEach((name, index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index] })
+    const req=(body)=>new Request('http://local.test/api/chat'+(body?'':`?dogId=${owner.id}`),{method:body?'POST':'GET',headers:{cookie:owner.cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})})
+    const response=await handlers.save(req({dogId:owner.id,text:'只保存这段话',clientMessageId:'no_network'}))
+    assert.equal(response.status,200)
+    const saved=await response.json(),before=db.prepare('SELECT total_changes() n').get().n
+    const read=await handlers.history(req())
+    assert.equal(read.status,200);assert.deepEqual(await read.json(),{messages:[saved],nextBefore:null})
+    assert.equal(db.prepare('SELECT total_changes() n').get().n,before)
+    assert.equal(retiredReply().status,404)
+    assert.equal(network,0)
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM chat_reply').get().n,0)
+    const source=readFileSync('app/api/chat/reply/route.ts','utf8')
+    assert.doesNotMatch(source,/getDatabase|createChatHandlers|request\.json|fetch\(/)
+  }finally{
+    globalThis.fetch=original
+    names.forEach((name,index)=>{if(previous[index]===undefined)delete process.env[name];else process.env[name]=previous[index]})
   }
 })

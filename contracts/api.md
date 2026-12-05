@@ -585,9 +585,13 @@ POST /api/gen/image
 
 ---
 
-### 11. 日常交流（`POST /api/chat`，待 B 实现）
+### 11. 日常交流（主人文字保存与读取，不接模型）
 
-请求和成功体分别使用 `ChatRequest` 和 `ChatResponse`。B 的本机示例通道继续独立运行，正式发送由 A 审合契约后接入。
+12/05用户明确不接入AI模型。当前通道只保存、私有读取主人的文字，不调用模型、生成回复或自动写心愿。
+`POST /api/chat` 请求和成功体分别使用 `ChatRequest` 和 `ChatResponse`。
+`GET /api/chat?dogId=:id[&before=:messageId]` 返回 `{messages:[{id,dogId,text,createdAt}],nextBefore}`，
+每页最新40条、页内时间正序，before游标须属于同owner/狗。没有reply或modelConfigured字段。
+原候选`POST /api/chat/reply`固定404，不读取正文、数据库或调用网络；既有回复表/记录仅保留兼容，不返回或渲染。
 
 ```json
 {

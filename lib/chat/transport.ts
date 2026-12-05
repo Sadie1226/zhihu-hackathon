@@ -1,6 +1,6 @@
 // 目标位置：lib/chat/transport.ts
 // 客户端传输层：把 lib/chat/send.ts 的 ChatTransport 接到正式 POST /api/chat。
-// 只确认「主人消息已持久化」的四键回执；不产出、不冒充狗的回复（生成另需契约）。
+// 只确认「主人消息已持久化」的四键回执；不产出或冒充狗的回复。
 // 示例通道 b4-chat-fixture.ts 继续独立运行，默认不切换；本适配器在 A 发布 v9 基线后启用。
 import type { ChatOutbound, ChatSendResult, ChatResponse } from './types.ts'
 

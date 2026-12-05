@@ -40,16 +40,12 @@ export type ChatDelivery =
   | 'conflict'
   | 'forbidden'
 
-/** 与投递正交的未来生成状态；首版恒为 none。 */
-export type ChatGeneration = 'none' | 'pending' | 'failed' | 'done'
-
 /** 客户端为一次意图保留的数据。clientMessageId 终局不变。 */
 export interface ChatOptimisticItem {
   clientMessageId: string
   dogId: string
   text: string
   delivery: ChatDelivery
-  generation: ChatGeneration
   serverId: string | null
   createdAt: string | null
   attempts: number

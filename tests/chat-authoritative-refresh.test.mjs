@@ -29,29 +29,41 @@ new Function('exports', 'require', 'module', '__filename', '__dirname', code)(mo
 }, module, file, dirname(file))
 const { ChatPanel } = module.exports
 
-test('review regression: authoritative refresh removes a reply that is no longer displayable', async () => {
+test('owner-only chat keeps all 41 paged owner words and draft while never rendering supplied legacy reply fields', async () => {
   const originalFetch = globalThis.fetch
-  let hide = false
-  const reply = () => hide
-    ? { status: 'failed', text: null, model: 'synthetic', createdAt: null, retriable: false }
-    : { status: 'done', text: '旧回复包含蜘蛛', model: 'synthetic', createdAt: '2026-12-05T00:00:01.000Z', retriable: false }
-  globalThis.fetch = async () => Response.json({ messages: [{ id: 'chat_one', dogId: 'dog_one', text: '主人消息保留',
-    createdAt: '2026-12-05T00:00:00.000Z', reply: reply() }], nextBefore: null, modelConfigured: true })
+  let refreshed = false
+  const old = { id: 'old_one', dogId: 'dog_one', text: '较早的主人原文', createdAt: '2026-12-04T00:00:00.000Z',
+    reply: { status: 'done', text: '旧AI回复包含蜘蛛', model: 'legacy', createdAt: '2026-12-04T00:00:01.000Z', retriable: false } }
+  const recent = Array.from({ length: 40 }, (_, index) => ({ id: 'recent_' + index, dogId: 'dog_one',
+    text: '近期主人消息' + index, createdAt: new Date(Date.parse('2026-12-05T00:00:00.000Z') + index * 1000).toISOString() }))
+  const calls = []
+  globalThis.fetch = async path => {
+    calls.push(String(path))
+    return Response.json(String(path).includes('before=') ? { messages: [old], nextBefore: null }
+      : { messages: recent.map(row => ({ ...row, reply: { status: 'done', text: refreshed ? '新的旧式模型文本' : '另一个旧式回复' } })), nextBefore: 'recent_0' })
+  }
   const container = dom.window.document.createElement('div'); dom.window.document.body.append(container)
   const root = createRoot(container)
+  const click = async label => React.act(async () => {
+    [...container.querySelectorAll('button')].find(button => button.textContent === label).click(); await delay(0)
+  })
   try {
     await React.act(async () => { root.render(React.createElement(ChatPanel, { dogId: 'dog_one', active: true })); await delay(0) })
-    assert.match(container.textContent, /旧回复包含蜘蛛/)
-    hide = true
+    await click('读取更早的聊天')
+    assert.match(container.textContent, /较早的主人原文/)
     await React.act(async () => {
-      [...container.querySelectorAll('button')].find(button => button.textContent === '重新读取聊天记录').click()
-      await delay(0)
+      const input = container.querySelector('textarea')
+      Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, '尚未发送的草稿')
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true })); await delay(0)
     })
-    console.log(JSON.stringify({ observed: 'authoritative-hidden-client-refresh', stillVisible: container.textContent.includes('旧回复包含蜘蛛') }))
-    assert.doesNotMatch(container.textContent, /旧回复包含蜘蛛/)
-    assert.match(container.textContent, /主人消息保留/)
-  } finally {
-    await React.act(async () => root.unmount())
-    container.remove(); globalThis.fetch = originalFetch
-  }
+    refreshed = true
+    await click('重新读取聊天记录')
+    await React.act(async () => { dom.window.dispatchEvent(new dom.window.Event('focus')); await delay(0) })
+    await React.act(async () => { dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange')); await delay(0) })
+    assert.match(container.textContent, /较早的主人原文/)
+    assert.equal(container.querySelectorAll('[class*=bubbleOwner]').length || container.textContent.match(/ · 已保存/g).length, 41)
+    assert.equal(container.querySelector('textarea').value, '尚未发送的草稿')
+    assert.doesNotMatch(container.textContent, /旧AI回复|蜘蛛|旧式模型|旧式回复|重试AI/)
+    assert.equal(calls.some(path => path.includes('/reply')), false)
+  } finally { await React.act(async () => root.unmount()); container.remove(); globalThis.fetch = originalFetch }
 })

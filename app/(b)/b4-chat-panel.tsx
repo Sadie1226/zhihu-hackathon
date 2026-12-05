@@ -7,38 +7,27 @@ import { CHAT_TEXT_MAX_CHARS } from '../../contracts/chat'
 import type { PanelContext } from './b4-ports'
 import styles from './b4-panel.module.css'
 
-type Reply = { status: 'none' | 'unavailable' | 'pending' | 'failed' | 'done' | 'hidden'; text: string | null;
-  model: string | null; createdAt: string | null; retriable: boolean }
-type Message = { id: string; dogId: string; text: string; createdAt: string; reply: Reply }
+type Message = { id: string; dogId: string; text: string; createdAt: string }
 function messageKey() {
   const crypto = globalThis.crypto
   if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID()
   if (typeof crypto?.getRandomValues !== 'function') throw new Error('当前浏览器无法安全创建消息，请使用HTTPS地址或支持的浏览器。')
   return 'chat_' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 }
-function isReply(value: unknown): value is Reply {
-  if (!value || typeof value !== 'object') return false
-  const r = value as Reply
-  return ['none', 'unavailable', 'pending', 'failed', 'done', 'hidden'].includes(r.status) && typeof r.retriable === 'boolean' &&
-    (r.text === null || typeof r.text === 'string') && (r.model === null || typeof r.model === 'string') &&
-    (r.createdAt === null || typeof r.createdAt === 'string') && (r.status !== 'done' || !!r.text)
-}
 function isMessage(value: unknown, dogId: string): value is Message {
   if (!value || typeof value !== 'object') return false
   const item = value as Message
   return typeof item.id === 'string' && !!item.id && item.dogId === dogId && typeof item.text === 'string' &&
-    typeof item.createdAt === 'string' && Number.isFinite(Date.parse(item.createdAt)) && isReply(item.reply)
+    typeof item.createdAt === 'string' && Number.isFinite(Date.parse(item.createdAt))
 }
-const emptyReply: Reply = { status: 'none', text: null, model: null, createdAt: null, retriable: true }
 
-/** Saving and replying are separate operations. AI retry never sends another owner message. */
+/** Owner words are persisted privately; this panel has no generated-reply channel. */
 export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext) {
   const [messages, setMessages] = useState<Message[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
-  const [configured, setConfigured] = useState<boolean | null>(null)
   const [nextBefore, setNextBefore] = useState<string | null>(null)
   const [historyReady, setHistoryReady] = useState(false)
   const paged = useRef(false)
@@ -64,9 +53,9 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
       const response = await globalThis.fetch(`/api/chat?${query}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       const data = await response.json()
       if (!response.ok || !Array.isArray(data.messages) || !data.messages.every((row: unknown) => isMessage(row, dogId)) ||
-          !(data.nextBefore === null || typeof data.nextBefore === 'string') || typeof data.modelConfigured !== 'boolean') throw new Error()
+          !(data.nextBefore === null || typeof data.nextBefore === 'string')) throw new Error()
       if (epoch.current !== generation || controller.signal.aborted || revision !== readRevision.current) return
-      merge(data.messages); setConfigured(data.modelConfigured); setHistoryReady(true)
+      merge(data.messages); setHistoryReady(true)
       if (before) paged.current = true
       if (before || !paged.current) setNextBefore(data.nextBefore)
       setNotice('')
@@ -79,7 +68,7 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
   }, [dogId, merge])
   useEffect(() => {
     epoch.current += 1; intent.current = null; lock.current = false; paged.current = false; setHistoryReady(false)
-    setMessages([]); setText(''); setNotice(''); setConfigured(null); setNextBefore(null); setBusy(false)
+    setMessages([]); setText(''); setNotice(''); setNextBefore(null); setBusy(false)
   }, [dogId])
   useEffect(() => {
     if (!active) return
@@ -96,30 +85,6 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
     }
   }, [load, active])
   useEffect(() => { if (active) endRef.current?.scrollIntoView({ block: 'nearest' }) }, [messages.length, active])
-  async function generate(chatId: string, generation: number, signal: AbortSignal) {
-    const revision = ++readRevision.current
-    const response = await globalThis.fetch('/api/chat/reply', { method: 'POST', credentials: 'same-origin', signal,
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dogId, chatId }) })
-    const data = await response.json()
-    if (!response.ok || data.chatId !== chatId || !isReply(data.reply)) throw new Error()
-    if (generation !== epoch.current || signal.aborted || revision !== readRevision.current) return
-    setMessages(previous => previous.map(row => row.id === chatId ? { ...row, reply: data.reply } : row))
-    setNotice(data.reply.status === 'done' ? '消息已保存，AI回复也已保存。' : data.reply.status === 'unavailable'
-      ? '消息已保存；AI回复暂未配置。' : data.reply.status === 'pending'
-        ? '消息已保存，AI回复正在处理中。稍后可重新读取。' : '消息已保存，AI回复暂时失败。可以单独重试回复。')
-  }
-  async function retryReply(chatId: string) {
-    if (lock.current) return
-    lock.current = true; setBusy(true)
-    const generation = epoch.current, controller = new AbortController()
-    controllers.current.add(controller)
-    try { await generate(chatId, generation, controller.signal) }
-    catch { if (generation === epoch.current && !controller.signal.aborted) setNotice('消息已经保存，回复暂时没读到。请重新读取或单独重试回复。') }
-    finally {
-      controllers.current.delete(controller)
-      if (generation === epoch.current) { lock.current = false; setBusy(false) }
-    }
-  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (lock.current || !active) return
@@ -128,7 +93,6 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
     lock.current = true; setBusy(true); setNotice('')
     const generation = epoch.current, controller = new AbortController()
     controllers.current.add(controller)
-    let saved = false
     try {
       intent.current ??= { dogId, text: value, clientMessageId: messageKey() }
       const outbound = intent.current
@@ -141,20 +105,17 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
           ? '这条消息的内容与原请求不同，请重新读取记录后处理。' : '是否保存暂时不确定。原文和消息编号已保留，再点发送会重试同一条。')
         return
       }
-      saved = true; intent.current = null; setText('')
-      merge([{ ...result.response, reply: emptyReply }]); setNotice('消息已保存，正在等AI回复。')
-      await generate(result.response.id, generation, controller.signal)
+      intent.current = null; setText('')
+      merge([result.response]); setNotice('消息已保存。')
     } catch (error) {
-      if (generation === epoch.current && !controller.signal.aborted) setNotice(saved
-        ? '消息已保存，回复暂时没读到。请重新读取或单独重试回复。'
-        : error instanceof Error && !intent.current ? error.message : '是否保存暂时不确定。原文和消息编号已保留，再点发送会重试同一条。')
+      if (generation === epoch.current && !controller.signal.aborted) setNotice(error instanceof Error && !intent.current ? error.message : '是否保存暂时不确定。原文和消息编号已保留，再点发送会重试同一条。')
     } finally {
       controllers.current.delete(controller)
       if (generation === epoch.current) { lock.current = false; setBusy(false) }
     }
   }
   return <section className={styles.panel} aria-label="聊聊" data-reduced-motion={reducedMotion ? 'true' : undefined}>
-    <p className={styles.notice}>{configured === false ? '聊天会保存。AI回复暂未配置。' : '和它说说近况。AI回复由模型生成，聊天不会自动变成心愿或任务。'}</p>
+    <p className={styles.notice}>想说的话会保存下来，不会自动变成心愿或任务。</p>
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     <button className={styles.linkButton} type="button" disabled={loading || busy} onClick={() => void load()}>重新读取聊天记录</button>
     {nextBefore && <button className={styles.linkButton} type="button" disabled={loading || busy} onClick={() => void load(nextBefore)}>读取更早的聊天</button>}
@@ -162,9 +123,7 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
     {!messages.length && !loading && historyReady ? <p className={styles.empty}>还没有已保存的聊天。</p> : <div className={styles.thread} aria-live="polite">
       {messages.map(message => <div key={message.id}>
         <div className={`${styles.bubbleRow} ${styles.bubbleRowOwner}`}><div className={`${styles.bubble} ${styles.bubbleOwner}`}>{message.text}<span className={styles.pending}> · 已保存</span></div></div>
-        {message.reply.status === 'done' ? <div className={styles.bubbleRow}><div className={`${styles.bubble} ${styles.bubbleDog}`}>{message.reply.text}<span className={styles.pending}> · AI回复</span></div></div>
-          : <p className={styles.hint}>{message.reply.status === 'hidden' ? '这条AI回复已按当前屏蔽偏好收起。' : message.reply.status === 'pending' ? 'AI回复处理中' : message.reply.status === 'unavailable' ? 'AI回复暂未配置' : '消息已保存，尚无AI回复'}
-            {message.reply.retriable && <button type="button" className={styles.linkButton} disabled={busy} onClick={() => void retryReply(message.id)}>重试AI回复</button>}</p>}
+
       </div>)}<div ref={endRef} />
     </div>}
     <form className={styles.form} onSubmit={event => void send(event)}>
@@ -172,8 +131,7 @@ export function ChatPanel({ dogId, active = true, reducedMotion }: PanelContext)
       <textarea id="b4-chat-text" className={styles.textarea} value={text} disabled={busy || !!intent.current}
         onChange={event => setText(event.target.value)} placeholder="想说什么……" />
       <p className={styles.hint}>{[...text.trim()].length}/{CHAT_TEXT_MAX_CHARS} 字</p>
-      <button type="submit" className={styles.primaryButton} disabled={busy || !text.trim() || [...text.trim()].length > CHAT_TEXT_MAX_CHARS}>{busy ? '正在保存或等待回复……' : intent.current ? '重试发送原消息' : '发送'}</button>
-      <p className={styles.hint}>只聊聊天，不会自动记成任务。</p>
+      <button type="submit" className={styles.primaryButton} disabled={busy || !text.trim() || [...text.trim()].length > CHAT_TEXT_MAX_CHARS}>{busy ? '正在保存……' : intent.current ? '重试发送原消息' : '发送'}</button>
     </form>
   </section>
 }

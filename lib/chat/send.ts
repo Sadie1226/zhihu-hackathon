@@ -3,7 +3,7 @@
 // 设计依据见 team/2026-11-25/b/1125-b-聊天存储字段-幂等与失败恢复-设计-v1.md：
 //   - 一次意图一个 clientMessageId，超时/断连/503 一律原键原文重试；
 //   - 只有收到 200 且回执与目标/文本一致才算 confirmed；
-//   - 生成失败只改 generation，不碰 delivery、不重发、不换键。
+//   - 本通道仅保存主人的原文，不生成回复。
 // A 审合并发布精确 SHA 后，把传输层接到 POST /api/chat、替换示例入口即可。
 
 import type {
@@ -27,7 +27,6 @@ export function createChatItem(input: {
     dogId: input.dogId,
     text: input.text.trim(),
     delivery: 'pending',
-    generation: 'none',
     serverId: null,
     createdAt: null,
     attempts: 0,
@@ -112,15 +111,6 @@ export function dedupeItems(items: ChatOptimisticItem[]): ChatOptimisticItem[] {
     }
   }
   return [...byKey.values()]
-}
-
-/** 生成只能发生在已确认的消息上；失败只改 generation，不动投递状态与键。 */
-export function applyGenerationOutcome(
-  item: ChatOptimisticItem,
-  outcome: 'pending' | 'failed' | 'done',
-): ChatOptimisticItem {
-  if (item.delivery !== 'confirmed') return item
-  return { ...item, generation: outcome }
 }
 
 export type ChatTransport = (outbound: ChatOutbound) => Promise<ChatSendResult>

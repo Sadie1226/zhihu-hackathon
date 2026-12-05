@@ -25,7 +25,7 @@ const upstream = createServer(async (req, res) => {
   providerCalls.push(req.url)
   res.setHeader('Content-Type', 'application/json')
   if (req.url.includes('chat/completions')) {
-    res.end(JSON.stringify({ choices: [{ message: { content: '好呀，我在这里听你说。' } }] }))
+    res.statusCode = 500; res.end(JSON.stringify({ error: 'Unexpected model call in owner-only chat' }))
   } else res.end(JSON.stringify({ Code: 0, Data: { Items: [1, 2, 3].map(i => ({
     Title: `受控秋日阅读${i}`, ContentText: '隔离HTTP协议测试内容，非真实知乎结果',
     Url: `https://www.zhihu.com/question/${97100 + i}`, AuthorityLevel: 1, VoteUpCount: 3,
@@ -39,8 +39,6 @@ const env = { ...process.env, NODE_ENV: 'development', APP_IDENTITY_PROVIDER: 'd
   A4_ISOLATED_CANDIDATE: '0', B8_ISOLATED_CANDIDATE: '0', CLOSEOUT_ISOLATED_CANDIDATE: '0',
   DATABASE_PATH: dbPath, UPLOAD_DIR: join(out, 'uploads'), ZHIHU_ACCESS_SECRET: 'controlled-protocol-only',
   A6_TEST_UPSTREAM: `http://127.0.0.1:${upstream.address().port}`,
-  CHAT_MODEL_BASE_URL: `http://127.0.0.1:${upstream.address().port}/v1`,
-  CHAT_MODEL_API_KEY: 'controlled-protocol-only', CHAT_MODEL_NAME: 'controlled-test-model',
   NODE_OPTIONS: `--require=${fileURLToPath(new URL('../a6/provider-preload.cjs', import.meta.url))}` }
 const nextEnv = readFileSync(join(root, 'next-env.d.ts'))
 let server, db, browser
@@ -147,23 +145,26 @@ try {
   const saved = await api('/api/chat', a.cookie, { dogId: a.id, text: '今天想坐一会儿。', clientMessageId: randomUUID() })
   check('formal owner message saved', saved.status === 200 && typeof saved.body.id === 'string')
   const reply = await api('/api/chat/reply', a.cookie, { dogId: a.id, chatId: saved.body.id })
-  check('controlled model reply persisted', reply.status === 200 && reply.body.reply.status === 'done')
-  const replay = await api('/api/chat/reply', a.cookie, { dogId: a.id, chatId: saved.body.id })
-  check('reply replay returns same text', replay.body.reply.text === reply.body.reply.text)
+  check('retired reply endpoint cannot generate content', reply.status === 404)
+  const replay = await api('/api/chat', a.cookie, { dogId: a.id, text: '今天想坐一会儿。', clientMessageId: db.prepare('SELECT client_message_id FROM chat_message WHERE id=?').get(saved.body.id).client_message_id })
+  check('owner message retry returns the same saved receipt', replay.status === 200 && replay.body.id === saved.body.id)
   const history = await api(`/api/chat?dogId=${a.id}`, a.cookie)
-  check('history reads owner and AI after refresh', history.status === 200 && history.body.messages[0].reply.status === 'done')
+  check('history reads only owner words after refresh', history.status === 200 && history.body.messages[0].text === '今天想坐一会儿。' && !('reply' in history.body.messages[0]) && !('modelConfigured' in history.body))
   const denied = await api(`/api/chat?dogId=${a.id}`, b.cookie)
   check('peer cannot read private chat', denied.status === 404)
   await page.goto(base + '/home')
   await page.getByRole('button', { name: '聊聊', exact: true }).click()
   await page.getByLabel('想说什么……', { exact: true }).fill('从正式页面和你说句话。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
-  await page.getByText('消息已保存，AI回复也已保存。', { exact: true }).waitFor()
-  check('formal chat component sends and displays actual persisted reply', await page.getByText('从正式页面和你说句话。', { exact: false }).isVisible())
+  await page.getByText('消息已保存。', { exact: true }).waitFor()
+  check('formal chat component sends and displays actual persisted owner words', await page.getByText('从正式页面和你说句话。', { exact: false }).isVisible())
   await page.reload()
   await page.getByRole('button', { name: '聊聊', exact: true }).click()
   await page.getByText('从正式页面和你说句话。', { exact: false }).waitFor()
   check('chat component refresh restores persisted conversation', true)
+  const chat = page.getByRole('region', { name: '聊聊', exact: true })
+  check('chat interface has no generated reply or model controls', !/AI|模型|等待回复|重试.*回复/.test(await chat.innerText()))
+  check('chat never calls a model provider', providerCalls.every(path => !path.includes('chat/completions')))
   const early = await api(`/api/trips/${trip.id}/early-return`, a.cookie, {})
   if (testEarly) {
     check('isolated test early return uses persisted discovery and original trip', early.status === 200 && early.body.trip.id === trip.id && early.body.trip.status === 'done')
