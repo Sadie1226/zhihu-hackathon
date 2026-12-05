@@ -1,0 +1,2 @@
+# POSIX validation scripts must execute in Linux checkouts and release archives.
+scripts/*.sh text eol=lf
