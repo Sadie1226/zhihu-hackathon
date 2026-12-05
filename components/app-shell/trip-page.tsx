@@ -60,6 +60,7 @@ function StoredContent({ trip, normalReturn }: { trip: Trip; normalReturn: boole
         {actualMessage.mentionsFindId && finds.phase === 'ready' && finds.value.some(f => f.id === actualMessage.mentionsFindId) &&
           <> <a href={`#find-${encodeURIComponent(actualMessage.mentionsFindId)}`}>看看这条发现</a></>}
       </blockquote> : <p>这次还没有留下分享。</p>)}
+      {actualMessage && <p className={s.muted}>这句分享由已保存的发现按规则整理，未调用聊天模型。</p>}
     </section>
     <section aria-label="发现列表">
       <ReadNotice phase={finds.phase} label="发现" retry={() => setFindRevision(v => v + 1)} />

@@ -22,6 +22,9 @@ all OAuth configuration. Do not delete/reset the real database or rewrite old Tr
   reports saved/unavailable. Actual AI replies and generation claims persist; model failure
   retries the same saved message, at most five attempts. Current blocked topics filter saved
   AI projections and subsequent AI context. Chat does not create wishes or tasks.
+- Return sharing retains the validated deterministic B5 composer over persisted findings;
+  it is not the chat model. The returned page labels this accurately. Personality dimensions
+  without semantic analysis and pre-rendered illustrative scenes keep their source labels.
 
 ## Isolated development
 
@@ -64,8 +67,8 @@ They were not executed against the activity database by this delivery.
    Exchange/Reply/material rows and uploaded-photo linkage. Reject unexpected differences.
 5. Point the candidate's private environment to the new v13 copy using autonomy.env.example.
    Preserve all existing OAuth/provider keys. Check configured chat endpoint/model privately.
-   Verify the Node binary path in BOTH service units before installation; `/usr/bin/node`
-   in the template is not an assumption about the target host.
+   Verify the Node binary path in BOTH service units before installation. This target
+   currently resolves Node24.11.1 to `/usr/local/bin/node`, as used by the worker template.
 6. Start one application instance; health/OAuth/session/private-read checks first, then
    install/start kanshan-autonomy.service. `--health`, journal logs and exact SHA must agree.
    Prove the worker progresses with every browser closed. Complete real30-minute and
