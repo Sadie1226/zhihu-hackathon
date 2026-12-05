@@ -92,7 +92,7 @@ export async function handleAdoptionRequest(
       })
     if (!auth)
       throw new AdoptionError('NOT_FOUND', '身份已失效，请重新进入')
-    if (action === 'profile') return json(auth.namespace === 'development' ? mockProfile : await readZhihuProfile(request, db))
+    if (action === 'profile') return json(auth.namespace === 'development' ? mockProfile : await readZhihuProfile(request, db, { retry: true }))
     if (action === 'dog') {
       const dog = ownedDog(db, auth.ownerId, id)
       if (!dog) throw new AdoptionError('NOT_FOUND', '这只伙伴不在这里')

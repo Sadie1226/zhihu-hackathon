@@ -12,7 +12,7 @@ const origin = 'https://kanshan.example.test'
 const environment = { NODE_ENV: 'production', APP_IDENTITY_PROVIDER: 'zhihu', ZHIHU_OAUTH_APP_ID: '1178',
   ZHIHU_OAUTH_APP_KEY: 'test-only-application-key', ZHIHU_OAUTH_REDIRECT_URI: origin + '/auth/callback', ZHIHU_ACCESS_SECRET: 'test-only-access-secret' }
 const uid = '969570047710216299'
-function fixture(t, transport, clock = { now: Date.now() }) {
+function fixture(t, transport, clock = { now: Date.now() }, dependencies = {}) {
   const old = Object.fromEntries(Object.keys(environment).map(k => [k, process.env[k]]))
   Object.assign(process.env, environment)
   t.after(() => { for (const k of Object.keys(old)) if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k] })
@@ -21,7 +21,7 @@ function fixture(t, transport, clock = { now: Date.now() }) {
   t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
   const calls = []
   const oauth = createZhihuOAuth({ env: () => ({ ...environment }), now: () => clock.now,
-    timeoutMs: 15,
+    timeoutMs: 15, sleep: async ms => { clock.now += ms }, ...dependencies,
     fetch: async (url, init) => {
       calls.push({ url, init })
       if (transport) return transport(url, init, calls)
@@ -225,4 +225,61 @@ test('revoking an existing app session while authorization is in flight refuses 
   assert.match((await work).headers.get('location'), /failed/)
   assert.equal(f.db.prepare('SELECT count(*) n FROM owner_session').get().n, 1)
   f.oauth = original
+})
+
+test('paced reads preserve successful sections, stop on limit, and retry only missing sections after cooldown', async t => {
+  let limited = true
+  const starts = [], clock = { now: Date.now() }
+  const f = fixture(t, async url => {
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'test-token', expires_in: 3600 })
+    if (url.endsWith('/user')) return new Response(`{"uid":${uid}}`)
+    const name = new URL(url).pathname.split('/').at(-1)
+    starts.push({ name, at: clock.now })
+    return limited && name === 'followees' ? Response.json({ Code: 30001 }) : Response.json({ Code: 0, Data: { Items: [] } })
+  }, clock)
+  const request = requestWith(appCookie(await callback(f, begin(f))))
+  const first = await f.oauth.readProfile(request, f.db)
+  assert.deepEqual(starts.map(s => s.name), ['contents', 'followees'])
+  assert.ok(starts[1].at - starts[0].at >= 1200)
+  assert.equal(first.sections.contents.status, 'empty')
+  assert.equal(first.sections.followees.reason, 'rate_limited')
+  assert.equal(first.sections.collections.reason, 'rate_limited')
+  const cached = await f.oauth.readProfile(request, f.db)
+  assert.equal(cached.version, first.version)
+  await f.oauth.readProfile(request, f.db, { retry: true })
+  assert.equal(starts.length, 2, 'cooldown has no automatic provider retry')
+  clock.now += 5001; limited = false
+  const retried = await f.oauth.readProfile(request, f.db, { retry: true })
+  assert.deepEqual(starts.map(s => s.name), ['contents', 'followees', 'followees', 'collections'])
+  assert.equal(retried.sections.collections.status, 'empty')
+  assert.equal(retried.sections.contents.status, 'empty')
+  assert.ok(starts[3].at - starts[2].at >= 1200)
+})
+
+test('concurrent reads share one grant read and global user-data queue spaces separate sessions', async t => {
+  const starts = [], clock = { now: Date.now() }
+  const f = fixture(t, async url => {
+    if (url.endsWith('/access_token')) return Response.json({ access_token: 'test-token', expires_in: 3600 })
+    if (url.endsWith('/user')) return new Response(`{"uid":${uid}}`)
+    starts.push(clock.now)
+    return Response.json({ Code: 0, Data: { Items: [] } })
+  }, clock)
+  const a = requestWith(appCookie(await callback(f, begin(f))))
+  const b = requestWith(appCookie(await callback(f, begin(f))))
+  const views = await Promise.all([f.oauth.readProfile(a, f.db), f.oauth.readProfile(a, f.db), f.oauth.readProfile(b, f.db)])
+  assert.equal(starts.length, 6, 'same grant read is not duplicated')
+  assert.equal(views[0].version, views[1].version)
+  for (let i = 1; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 1200)
+})
+
+test('session revoked during pacing sends no user-data request and shared caller gets no stale snapshot', async t => {
+  let release, entered
+  const gate = new Promise(r => { release = r }), waiting = new Promise(r => { entered = r })
+  const f = fixture(t, null, { now: Date.now() }, { sleep: async () => { entered(); await gate } })
+  const request = requestWith(appCookie(await callback(f, begin(f))))
+  const first = f.oauth.readProfile(request, f.db), second = f.oauth.readProfile(request, f.db)
+  const settled = Promise.allSettled([first, second])
+  await waiting; revokeSession(request, f.db); release()
+  assert.deepEqual((await settled).map(r => r.status), ['rejected', 'rejected'])
+  assert.equal(f.calls.length, 2, 'only token exchange and identity were sent')
 })

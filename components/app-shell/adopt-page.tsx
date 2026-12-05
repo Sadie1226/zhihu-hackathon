@@ -426,7 +426,7 @@ export default function AdoptPage() {
             {i > 0 && <br />}
             {sectionNames[key as keyof typeof sectionNames]}：
             {sectionStatus[value.status]}
-            {value.reason && `（${({ rate_limited: '平台限流，请稍后重试', quota: '平台额度不足', network: '请求超时或网络异常', invalid_response: '接口响应格式异常', provider_error: '平台接口暂时异常' })[value.reason]}）`}
+            {value.reason && `（${({ rate_limited: '平台暂时限制请求，请稍后重试', quota: '平台额度不足', network: '请求超时或网络异常', invalid_response: '接口响应格式异常', provider_error: '平台接口暂时异常' })[value.reason]}）`}
           </span>
         ))}
       </>
@@ -540,6 +540,7 @@ export default function AdoptPage() {
                     ),
                   )}
         <p className="fine">
+          {auth === 'partial' && session?.provider === 'zhihu' && '已读成功的资料会保留，重试仅补读失败项；也可仅用已读资料继续。'}
           {session?.provider === 'unavailable'
             ? '知乎登录暂未开放，请稍后再来。'
             : session?.provider === 'zhihu'

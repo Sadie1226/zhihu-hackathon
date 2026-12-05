@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProfileView } from '../adoption/view.ts'
 import { issueOwnerSession, resolveAuthContext, revokeSession } from './session.ts'
@@ -6,8 +7,8 @@ import { issueOwnerSession, resolveAuthContext, revokeSession } from './session.
 type Environment = NodeJS.ProcessEnv
 type Config = { appId: string; appKey: string; redirectUri: string; origin: string; accessSecret?: string }
 type Pending = { binding: string; expires: number; sessionHash: string | null; running: boolean }
-type Grant = { token: string; expires: number; ownerId: string; profile: ProfileView | null }
-type Dependencies = { env?: () => Environment; fetch?: typeof fetch; now?: () => number; timeoutMs?: number }
+type Grant = { token: string; expires: number; ownerId: string; profile: ProfileView | null; observations: Partial<Record<'contents' | 'followees' | 'collections', unknown[]>>; reading?: Promise<ProfileView> }
+type Dependencies = { env?: () => Environment; fetch?: typeof fetch; now?: () => number; timeoutMs?: number; sleep?: (ms: number) => Promise<void>; userDataGapMs?: number; cooldownMs?: number }
 const commonHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Vary: 'Cookie' }
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const privateFailure = () => new Error('知乎授权资料暂时不可用，请重新授权后再试')
@@ -79,6 +80,26 @@ export function createZhihuOAuth(deps: Dependencies = {}) {
   const env = deps.env ?? (() => process.env), clock = deps.now ?? Date.now
   const transport = deps.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args))
   const pending = new Map<string, Pending>(), grants = new Map<string, Grant>()
+  const sleep = deps.sleep ?? (ms => wait(ms))
+  const gap = Math.max(0, deps.userDataGapMs ?? 1200), cooldown = Math.max(5000, deps.cooldownMs ?? 5000)
+  let userDataQueue: Promise<void> = Promise.resolve(), nextUserDataAt = 0, limitedUntil = 0
+  // A conservative local schedule, not a claim about the provider's published quota.
+  async function scheduledUserData<T>(authorize: () => void, operation: () => Promise<T>): Promise<T> {
+    const previous = userDataQueue
+    let release!: () => void
+    userDataQueue = new Promise<void>(resolve => { release = resolve })
+    await previous
+    try {
+      authorize()
+      if (clock() < limitedUntil) throw new ProviderReadFailure('rate_limited')
+      const delay = Math.max(0, nextUserDataAt - clock())
+      if (delay) await sleep(delay)
+      authorize()
+      if (clock() < limitedUntil) throw new ProviderReadFailure('rate_limited')
+      nextUserDataAt = clock() + gap
+      return await operation()
+    } finally { release() }
+  }
   const cookieName = () => env().NODE_ENV === 'production' ? '__Host-zhihu_oauth' : 'zhihu_oauth'
   const bindingCookie = (value: string, age: number) => `${cookieName()}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${env().NODE_ENV === 'production' ? '; Secure' : ''}`
   function collect() {
@@ -165,46 +186,64 @@ export function createZhihuOAuth(deps: Dependencies = {}) {
       })
       const appToken = issued.setCookie.split(';', 1)[0].split('=')[1]
       if (attempt.sessionHash) revokeSession(request, db)
-      grants.set(digest(appToken), { token, expires: clock() + Math.min(duration, 604800) * 1000, ownerId: issued.ownerId, profile: null })
+      grants.set(digest(appToken), { token, expires: clock() + Math.min(duration, 604800) * 1000, ownerId: issued.ownerId, profile: null, observations: {} })
+      nextUserDataAt = Math.max(nextUserDataAt, clock() + gap)
       return redirect(config, '/adopt?oauth=success', [clear, issued.setCookie])
     } catch { return redirect(config, '/adopt?oauth=failed', [clear]) }
     finally { if (key && claimed && pending.get(key) === claimed) pending.delete(key) }
   }
-  async function readProfile(request: Request, db: DatabaseSync): Promise<ProfileView> {
+  async function readProfile(request: Request, db: DatabaseSync, options: { retry?: boolean } = {}): Promise<ProfileView> {
     collect()
     const config = configuration(env()), auth = resolveAuthContext(request, db)
     const grant = auth ? grants.get(auth.tokenHash) : null
     if (!config || auth?.namespace !== 'zhihu' || !grant || grant.ownerId !== auth.ownerId || grant.expires <= clock()) throw privateFailure()
-    if (grant.profile) return grant.profile
-    const sections: ProfileView['sections'] = { basic: { status: 'ok', count: 1 },
-      contents: { status: 'unauthorized' }, followees: { status: 'unauthorized' }, collections: { status: 'unauthorized' } }
-    const observations: unknown[] = []
-    for (const name of ['contents', 'followees', 'collections'] as const) {
-      if (!config.accessSecret) continue
-      const url = new URL(`https://developer.zhihu.com/api/v1/user/${name}`)
-      url.searchParams.set('Limit', '1')
-      if (name !== 'collections') url.searchParams.set('Offset', '0')
-      if (name === 'contents') for (const [k, v] of Object.entries({ ContentType: 'all', SortField: 'ts', SortOrder: 'desc' })) url.searchParams.set(k, v)
-      try {
-        const result = await requestPayload(url.href, { headers: { Authorization: `Bearer ${config.accessSecret}`, 'X-OAuth-Token': grant.token,
-          'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)), 'Content-Type': 'application/json' } })
-        const data = record(result.Data), items = data?.Items
-        if (!Array.isArray(items)) throw new ProviderReadFailure('invalid_response')
-        sections[name] = { status: items.length ? 'ok' : 'empty', count: Math.min(items.length, 1) }
-        observations.push([name, items.slice(0, 1)])
-      } catch (error) {
-        if (error instanceof ProviderAuthFailure) {
-          grants.delete(auth.tokenHash)
-          throw privateFailure()
-        }
-        sections[name] = { status: 'error', reason: error instanceof ProviderReadFailure ? error.reason : 'provider_error' }
-      }
+    const authorize = () => {
+      if (resolveAuthContext(request, db)?.tokenHash !== auth.tokenHash || grants.get(auth.tokenHash) !== grant || grant.expires <= clock()) throw privateFailure()
     }
-    // No grant survives logout/revocation while upstream reads were in flight.
-    if (resolveAuthContext(request, db)?.tokenHash !== auth.tokenHash || grants.get(auth.tokenHash) !== grant || grant.expires <= clock()) throw privateFailure()
-    const view: ProfileView = { source: 'zhihu', version: 'zhihu-v1-' + digest(JSON.stringify([auth.ownerId, sections, observations])), sections }
-    if (Object.values(sections).every(s => s.status === 'ok' || s.status === 'empty')) grant.profile = view
-    return view
+    if (grant.reading) {
+      const view = await grant.reading
+      authorize()
+      return view
+    }
+    if (grant.profile && (!options.retry || clock() < limitedUntil ||
+        Object.values(grant.profile.sections).every(s => s.status === 'ok' || s.status === 'empty'))) return grant.profile
+    const work = async (): Promise<ProfileView> => {
+      const sections: ProfileView['sections'] = grant.profile ? structuredClone(grant.profile.sections) : {
+        basic: { status: 'ok', count: 1 }, contents: { status: 'unauthorized' },
+        followees: { status: 'unauthorized' }, collections: { status: 'unauthorized' } }
+      let stoppedByLimit = clock() < limitedUntil
+      for (const name of ['contents', 'followees', 'collections'] as const) {
+        authorize()
+        if (sections[name].status === 'ok' || sections[name].status === 'empty' || !config.accessSecret) continue
+        if (stoppedByLimit) { sections[name] = { status: 'error', reason: 'rate_limited' }; continue }
+        const url = new URL(`https://developer.zhihu.com/api/v1/user/${name}`)
+        url.searchParams.set('Limit', '1')
+        if (name !== 'collections') url.searchParams.set('Offset', '0')
+        if (name === 'contents') for (const [k, v] of Object.entries({ ContentType: 'all', SortField: 'ts', SortOrder: 'desc' })) url.searchParams.set(k, v)
+        try {
+          const result = await scheduledUserData(authorize, () => requestPayload(url.href, { headers: {
+            Authorization: `Bearer ${config.accessSecret}`, 'X-OAuth-Token': grant.token,
+            'X-Request-Timestamp': String(Math.floor(Date.now() / 1000)), 'Content-Type': 'application/json' } }))
+          authorize()
+          const data = record(result.Data), items = data?.Items
+          if (!Array.isArray(items)) throw new ProviderReadFailure('invalid_response')
+          sections[name] = { status: items.length ? 'ok' : 'empty', count: Math.min(items.length, 1) }
+          grant.observations[name] = items.slice(0, 1)
+        } catch (error) {
+          authorize()
+          if (error instanceof ProviderAuthFailure) { grants.delete(auth.tokenHash); throw privateFailure() }
+          const reason = error instanceof ProviderReadFailure ? error.reason : 'provider_error'
+          sections[name] = { status: 'error', reason }
+          if (reason === 'rate_limited') { limitedUntil = clock() + cooldown; stoppedByLimit = true }
+        }
+      }
+      authorize()
+      const view: ProfileView = { source: 'zhihu', version: 'zhihu-v1-' + digest(JSON.stringify([auth.ownerId, sections, grant.observations])), sections }
+      grant.profile = view // Partial snapshots are stable until the user explicitly requests a retry.
+      return view
+    }
+    grant.reading = work()
+    try { return await grant.reading } finally { grant.reading = undefined }
   }
   function clearSession(request: Request, db: DatabaseSync): void {
     const auth = resolveAuthContext(request, db)
