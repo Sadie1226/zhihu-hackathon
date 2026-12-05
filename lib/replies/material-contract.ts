@@ -4,6 +4,7 @@ import { resolveAuthContext } from '../auth/session.ts'
 import { replyDto } from './idempotency.ts'
 import type { ReplyCore } from './idempotency.ts'
 import { readPartnerBlock } from '../social/block-contract.ts'
+import { giftHiddenByTopics } from '../social/gift-visibility.ts'
 
 export class ReplyMaterialContractError extends Error {
  readonly code: 'NOT_FOUND' | 'CONFLICT'
@@ -55,7 +56,7 @@ export function readReplyMaterialSourceForOwner(db: DatabaseSync, ownerId: strin
  let dogId: string
  let sourceTexts: (string | null)[]
  let peerId: string | null = null
- let exchangeSource: { delivered_at: string | null; payload: string } | null = null
+ let exchangeSource: { id: string; kind: string; to_dog: string; from_dog: string; delivered_at: string | null; payload: string } | null = null
  if (row.invitation_id) {
   const source = db.prepare(`SELECT i.dog_id,i.text,i.based_on_find_id,f.title,f.excerpt,t.dog_id AS find_dog
    FROM invitation i LEFT JOIN find f ON f.id=i.based_on_find_id LEFT JOIN trip t ON t.id=f.trip_id WHERE i.id=?`)
@@ -64,8 +65,8 @@ export function readReplyMaterialSourceForOwner(db: DatabaseSync, ownerId: strin
   dogId = source.dog_id
   sourceTexts = [source.text, source.title, source.excerpt]
  } else {
-  const source = db.prepare('SELECT to_dog,from_dog,delivered_at,payload FROM exchange WHERE id=?').get(row.exchange_id!) as
-   { to_dog: string; from_dog: string; delivered_at: string | null; payload: string } | undefined
+  const source = db.prepare('SELECT id,kind,to_dog,from_dog,delivered_at,payload FROM exchange WHERE id=?').get(row.exchange_id!) as
+   { id: string; kind: string; to_dog: string; from_dog: string; delivered_at: string | null; payload: string } | undefined
   if (!source) return missing()
   dogId = source.to_dog; peerId = source.from_dog
   exchangeSource = source
@@ -76,9 +77,12 @@ export function readReplyMaterialSourceForOwner(db: DatabaseSync, ownerId: strin
  if (!dog || dog.owner_id !== ownerId || dog.is_sample !== 0) return missing()
  if (exchangeSource) {
   if (!exchangeSource.delivered_at) return conflict('这条交换还没送达')
+  // Material creation and every later prepare/confirm/consume recheck use the
+  // same current gift visibility as mailbox, journal, reply and photo reads.
   let payload: unknown
   try { payload = JSON.parse(exchangeSource.payload) } catch { return conflict('来源内容不可核验') }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return conflict('来源内容不可核验')
+  if (giftHiddenByTopics(db, { ...exchangeSource, fromDog: exchangeSource.from_dog, toDog: exchangeSource.to_dog })) return missing()
   const data = payload as Record<string, unknown>
   sourceTexts = ['findTitle','findExcerpt','giftName','note','line','message'].map(name => data[name]).filter((value): value is string => typeof value === 'string')
  }

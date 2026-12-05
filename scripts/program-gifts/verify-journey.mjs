@@ -10,6 +10,8 @@ import { resolve, join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
+import { planJourneyInput } from './journey-input.mjs'
+import { PROGRAM_ITEM_CATALOG } from '../../lib/trips/program-item-catalog.ts'
 
 // Producer acceptance deliberately uses adoption and trip HTTP, never fixture writes.
 const out = resolve(process.env.A15_VALIDATION_DIR ?? '.local/a15-validation')
@@ -88,10 +90,11 @@ async function runWorker(label) {
   writeFileSync(join(out, `${label}.log`), output)
   assert.equal(code, 0, output)
 }
-async function depart(owner) {
-  const started = await api(`/api/dogs/${owner.id}/trips`, owner.cookie, { trigger: 'auto', requestId: randomUUID() })
+async function depart(owner, planned) {
+  const started = await api(`/api/dogs/${owner.id}/trips`, owner.cookie, { trigger: 'auto', requestId: planned?.requestId ?? randomUUID() })
   assert.equal(started.status, 200, JSON.stringify(started.body))
   const trip = started.body.trip
+  if (planned) assert.equal(trip.id, planned.tripId, 'normal HTTP request follows predicted server scheduling identity')
   // HTTP intentionally waits before return; actual background worker owns preparation.
   await runWorker(`prepare-${trip.id}`)
   const advanced = await api(`/api/trips/${trip.id}/advance`, owner.cookie, {})
@@ -120,18 +123,47 @@ try {
   browser = await chromium.launch({ headless: true, channel: 'chrome' })
   const senderPage = await pageFor(a), recipientPage = await pageFor(b)
   let gift, sourceTrip
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const trip = await depart(a)
+  const plannedRoutes = [], producedGifts = []
+  const senderOwner = db.prepare('SELECT owner_id FROM dog WHERE id=?').get(a.id).owner_id
+  // Select ordinary request IDs before POST, never alter producer facts or force
+  // product probabilities. Four legal starts deliberately cover every catalog
+  // bucket, including an empty journey, without depending on lucky sampling.
+  for (const bucket of [0, 1, 2, 3]) {
+    const planned = planJourneyInput(senderOwner, a.id, bucket)
+    plannedRoutes.push(planned)
+    const trip = await depart(a, planned)
     const encounter = db.prepare('SELECT * FROM trip_encounter WHERE trip_id=?').get(trip.id)
-    check(`journey ${attempt + 1} naturally meets other adopted owner`, encounter?.outcome === 'met' && encounter.peer_dog_id === b.id)
+    check(`catalog bucket ${bucket} naturally meets other adopted owner`, encounter?.outcome === 'met' && encounter.peer_dog_id === b.id)
     const receipt = db.prepare('SELECT * FROM trip_gift_receipt WHERE trip_id=?').get(trip.id)
     assert.ok(receipt, 'program gift stage has durable sent/skipped result')
-    gift = db.prepare("SELECT * FROM exchange WHERE id=? AND kind='gift'").get(receipt.exchange_id)
-    if (gift) { sourceTrip = trip; break }
-    check(`journey ${attempt + 1} records honest no-object skip`, receipt.outcome === 'skipped')
-    await finish(a, trip)
+    const journey = db.prepare('SELECT item_id,route_id FROM trip_program_journey WHERE trip_id=?').get(trip.id)
+    const expectedItem = PROGRAM_ITEM_CATALOG[bucket - 1]
+    check(`catalog bucket ${bucket} persists its actual expected program route`, journey?.item_id === (expectedItem?.itemId ?? null) &&
+      journey?.route_id === (expectedItem?.routeId ?? 'virtual-meadow'))
+    const producedGift = db.prepare("SELECT * FROM exchange WHERE id=? AND kind='gift'").get(receipt.exchange_id)
+    if (bucket === 0) {
+      check('empty catalog journey legitimately skips without creating a gift', receipt.outcome === 'skipped' &&
+        receipt.reason === 'NO_ACQUIRED_ITEM' && !producedGift && receipt.exchange_id === null)
+    } else {
+      check(`catalog bucket ${bucket} automatically sends its legally acquired object`, receipt.outcome === 'sent' &&
+        producedGift?.to_dog === b.id && JSON.parse(producedGift.payload).giftName === expectedItem.name)
+      const sourceId = JSON.parse(producedGift.payload).sourceFindId
+      const source = db.prepare("SELECT * FROM find WHERE id=? AND trip_id=? AND kind='moment' AND source_mode IS NULL").get(sourceId,trip.id)
+      check(`catalog bucket ${bucket} gift uses its real matching acquisition Find`, source?.title === expectedItem.acquisition &&
+        source?.excerpt === expectedItem.condition)
+      producedGifts.push({ exchangeId: producedGift.id, sourceFindId: sourceId, tripId: trip.id })
+      gift = producedGift
+      sourceTrip = trip
+    }
+    if (bucket < 3) await finish(a, trip)
   }
-  assert.ok(gift, 'up to five legal journeys yielded at least one program-acquired gift; no fixture fallback')
+  assert.ok(gift && sourceTrip, 'all three acquired catalog routes must produce their real gifts; no fixture fallback')
+  check('four controlled inputs cover empty and every acquired route within daily quota', plannedRoutes.length === 4 &&
+    db.prepare('SELECT count(*) n FROM trip WHERE dog_id=?').get(a.id).n === 4)
+  check('three catalog gifts have distinct acquired source and exchange IDs', new Set(producedGifts.map(row=>row.exchangeId)).size === 3 &&
+    new Set(producedGifts.map(row=>row.sourceFindId)).size === 3)
+  check('three acquired gifts respect recipient combined in-transit capacity', db.prepare(
+    "SELECT count(*) n FROM exchange WHERE to_dog=? AND kind IN ('gift','co_owner_message') AND delivered_at IS NULL").get(b.id).n === 3)
   const payload = JSON.parse(gift.payload)
   check('automatic gift uses actual same-trip acquired moment Find', db.prepare("SELECT 1 FROM find WHERE id=? AND trip_id=? AND kind='moment' AND source_mode IS NULL").get(payload.sourceFindId, sourceTrip.id))
   check('sender cannot set recipient lifecycle timestamps', gift.delivered_at === null && gift.read_at === null && gift.replied_at === null)
@@ -193,8 +225,8 @@ try {
   check('program gifts never request model completions', !providerCalls.some(url => url.includes('chat/completions')))
   check('no automatic return invitations', db.prepare('SELECT count(*) n FROM invitation').get().n === 0)
   check('both browser pages have no runtime errors', pageErrors.length === 0)
-  const result = { passed: true, checks, pageErrors, providerCalls, exchangeId: gift.id, sourceTripId: sourceTrip.id,
-    scope: 'Actual isolated Next HTTP, normal development adoption, two desktop Chromium contexts, controlled search protocol, explicit test-only early return. No gift/relation/source fixtures or raw DB writes. Not physical phones, real OAuth/Zhihu search or 30-minute real elapsed observation.' }
+  const result = { passed: true, checks, pageErrors, providerCalls, plannedRoutes, producedGifts, exchangeId: gift.id, sourceTripId: sourceTrip.id,
+    scope: 'Actual isolated Next HTTP, normal development adoption, two desktop Chromium contexts, controlled search protocol, explicit test-only early return; ordinary request IDs preselected to cover all four deterministic route buckets. No product probability override or gift/relation/source fixtures or raw DB writes. Not physical phones, real OAuth/Zhihu search or 30-minute real elapsed observation.' }
   writeFileSync(join(out, 'result.json'), JSON.stringify(result, null, 2))
   console.log(JSON.stringify({ passed: checks.length, output: out }))
 } catch (error) {
