@@ -3,7 +3,7 @@ import { getDatabase } from '../../lib/db/connection.ts'
 import { createAutonomyWorker } from '../../lib/trips/autonomy-worker.ts'
 import { createZhihuSearchClient } from '../../lib/zhihu/client.ts'
 
-if(process.env.APP_DATABASE_MODE!=='autonomy-v13')throw new Error('Explicit autonomy-v13 mode required')
+if(!['autonomy-v13','encounter-v14'].includes(process.env.APP_DATABASE_MODE))throw new Error('Explicit autonomy-v13 or encounter-v14 mode required')
 // Standalone Node must use the protocol core, not Next's server-only entry.
 const db=getDatabase(),worker=createAutonomyWorker(db,{provider:createZhihuSearchClient({accessSecret:process.env.ZHIHU_ACCESS_SECRET})})
 if(process.argv.includes('--health')){

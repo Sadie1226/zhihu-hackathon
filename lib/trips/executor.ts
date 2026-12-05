@@ -16,6 +16,7 @@ import type { SearchProvider } from './search-proof.ts'
 import { seedIntentTripId } from './seed-event-scope.ts'
 import { createSeedTripRunner } from './seed-runner.ts'
 import { createTripService, isTerminal } from './service.ts'
+import { createTripEncounter } from '../social/encounter.ts'
 
 type Action = { action: 'create' } | { action: 'resume'; tripId: string; retryDiscovery?: boolean }
 type OwnerInput = Action & { request: Request; dogId: string }
@@ -57,6 +58,7 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
     start: () => { trip: Trip }
     confirmation: () => ReturnType<typeof finds.readConfirmation>
     selectEvent: (conditions: EventConditions | null) => unknown
+    encounter?: () => unknown
     discover: (context: MaterialContext) => Promise<
       DiscoveryComposition & { degradation?: Degradation } |
       { status: 'search-error'; error: ContractError; alert: boolean }>
@@ -67,6 +69,9 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
     function inspect(): TripExecutionResult | null {
       trip = stages.get()
       if (isTerminal(trip.status)) return { ...position(), status: 'terminal', resumeAt: null }
+      // Run before discovery replay can short-circuit. Its durable receipt makes
+      // HTTP, worker and restart retries reuse the same social fact.
+      if (trip.status === 'running') stages.encounter?.()
       const confirmed = stages.confirmation()
       return confirmed ? { ...position(), ...confirmed, status: 'complete', reasons: [], resumeAt: 'return' } : null
     }
@@ -139,6 +144,7 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
       get: () => lifecycle.get(trip.id, ownerId),
       start: () => lifecycle.start(trip.id, ownerId),
       confirmation,
+      encounter: () => createTripEncounter(db, { now: options.now, random: options.random, authorizeOwner })(trip.id, dogId, ownerId),
       selectEvent: conditions => selector({ dogId, tripId: trip.id, sessionId: ownerId, conditions }),
       async discover(context) {
         const observations = await options.ownerObservations?.(context)
