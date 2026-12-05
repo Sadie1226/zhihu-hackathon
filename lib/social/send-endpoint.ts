@@ -25,6 +25,7 @@ import { assertOwnedDog, OwnershipError, resolveAuthContext } from '../auth/sess
 import { validMailboxId } from '../mailbox/service.ts'
 import { GiftError, sendCoOwnerMessage, sendGift } from './gift.ts'
 import type { CoOwnerMessageInput, GiftInput } from './gift.ts'
+import { programGiftsAvailable } from './program-gift-guard.ts'
 import { createSqliteStore } from './sqlite-store.ts'
 
 const headers = { 'Cache-Control': 'no-store', Vary: 'Cookie' }
@@ -190,6 +191,7 @@ export async function handleExchangeSend(
         throw new SendError('NOT_FOUND', '这条记录不在这里')
       }
       assertOwnedDog(db, fromDog, currentAuth)
+      if (kind === 'gift' && programGiftsAvailable(db)) conflict('礼物由狗在旅途中自动选择寄送，不接受手动礼物请求')
       return kind === 'gift'
         ? sendGift(input as unknown as GiftInput)
         : sendCoOwnerMessage(input as unknown as CoOwnerMessageInput)

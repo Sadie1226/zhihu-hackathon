@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { giftHiddenByTopics } from '../social/gift-visibility.ts'
 import type { AuthContext } from '../auth/session.ts'
 import type { Exchange, ExchangeKind, PublicDogSummary, Relation, Reply } from '../../contracts/types.ts'
 import type { CloseoutExchange, CloseoutMailboxResponse, PartnerListResponse, ReplyReadResponse, ReplySource } from '../../contracts/closeout.ts'
@@ -43,7 +44,7 @@ function mailboxRows(db: DatabaseSync, dogId: string, direction: 'in' | 'out'): 
 }
 
 function visibleRows(db: DatabaseSync, dogId: string, direction: 'in' | 'out'): ExchangeRow[] {
-  return mailboxRows(db, dogId, direction).filter(row => !blockedPair(db, row.fromDog, row.toDog))
+  return mailboxRows(db, dogId, direction).filter(row => !blockedPair(db, row.fromDog, row.toDog) && !giftHiddenByTopics(db, row))
 }
 
 function unreadTotal(rows: ExchangeRow[]): CloseoutMailboxResponse['unread'] {

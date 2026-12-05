@@ -17,6 +17,7 @@ import { seedIntentTripId } from './seed-event-scope.ts'
 import { createSeedTripRunner } from './seed-runner.ts'
 import { createTripService, isTerminal } from './service.ts'
 import { createTripEncounter } from '../social/encounter.ts'
+import { createProgramJourney } from './program-items.ts'
 
 type Action = { action: 'create' } | { action: 'resume'; tripId: string; retryDiscovery?: boolean }
 type OwnerInput = Action & { request: Request; dogId: string }
@@ -59,6 +60,7 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
     confirmation: () => ReturnType<typeof finds.readConfirmation>
     selectEvent: (conditions: EventConditions | null) => unknown
     encounter?: () => unknown
+    gifts?: () => unknown
     discover: (context: MaterialContext) => Promise<
       DiscoveryComposition & { degradation?: Degradation } |
       { status: 'search-error'; error: ContractError; alert: boolean }>
@@ -71,7 +73,10 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
       if (isTerminal(trip.status)) return { ...position(), status: 'terminal', resumeAt: null }
       // Run before discovery replay can short-circuit. Its durable receipt makes
       // HTTP, worker and restart retries reuse the same social fact.
-      if (trip.status === 'running') stages.encounter?.()
+      if (trip.status === 'running') {
+        stages.encounter?.()
+        stages.gifts?.()
+      }
       const confirmed = stages.confirmation()
       return confirmed ? { ...position(), ...confirmed, status: 'complete', reasons: [], resumeAt: 'return' } : null
     }
@@ -105,7 +110,10 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
       const afterEvent = inspect()
       if (afterEvent) return afterEvent
       const result = await stages.discover({ trip: Object.freeze({ ...trip }), occurrence })
-      if (result.status === 'complete') return { ...position(), ...result, resumeAt: 'return' }
+      if (result.status !== 'search-error') stages.gifts?.()
+      if (result.status === 'complete') {
+        return { ...position(), ...result, resumeAt: 'return' }
+      }
       // A worker may have confirmed the batch while this worker was awaiting a failed search.
       if (result.status === 'search-error') {
         const winner = inspect()
@@ -140,14 +148,18 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
     const selector = createTripEventSelector(db, {
       now: options.now, random: options.random, authorizeOwner, shouldSelect: () => !confirmation(),
     })
+    const program = createProgramJourney(db, { now: options.now, authorizeOwner })
     return advance(input, trip, intentId, {
       get: () => lifecycle.get(trip.id, ownerId),
       start: () => lifecycle.start(trip.id, ownerId),
       confirmation,
       encounter: () => createTripEncounter(db, { now: options.now, random: options.random, authorizeOwner })(trip.id, dogId, ownerId),
+      gifts: () => program.settle(trip.id, dogId, ownerId),
       selectEvent: conditions => selector({ dogId, tripId: trip.id, sessionId: ownerId, conditions }),
       async discover(context) {
-        const observations = await options.ownerObservations?.(context)
+        const programObservations = program.observations(trip.id, dogId, ownerId)
+        const supplied = await options.ownerObservations?.(context)
+        const observations = [...programObservations, ...(supplied ?? [])]
         if (options.offline) return compose(trip.id, request, { intentId, observations })
         const result = await search(trip.id, request, intentId)
         if (!result.ok) return { status: 'search-error', error: result.error, alert: result.alert }

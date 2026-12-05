@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "checksPassed": 37,
+  "pageErrors": [],
+  "plannedBuckets": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "producedGiftCount": 3,
+  "scope": "Actual isolated Next HTTP, normal development adoption, two desktop Chromium contexts, controlled search protocol, explicit test-only early return; ordinary request IDs preselected to cover all four deterministic route buckets. No product probability override or gift/relation/source fixtures or raw DB writes. Not physical phones, real OAuth/Zhihu search or 30-minute real elapsed observation."
+}

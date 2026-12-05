@@ -1,3 +1,4 @@
+import { giftHiddenByTopics } from './gift-visibility.ts'
 /**
  * snapshot-derive.ts —— 从真实 trip / trip_event / exchange 派生 snapshot 内容（**只读**）
  *
@@ -295,7 +296,7 @@ const findsOf = (db: DatabaseSync, tripId: string) =>
 const pendingWaiting = (db: DatabaseSync, dogId: string) =>
   db
     .prepare(
-      `SELECT id, kind, created_at, delivered_at, to_dog
+      `SELECT id, kind, payload, created_at, delivered_at, to_dog
          FROM exchange
         WHERE from_dog = ?
           AND delivered_at IS NOT NULL
@@ -303,7 +304,9 @@ const pendingWaiting = (db: DatabaseSync, dogId: string) =>
           AND kind IN (${WAITING_KINDS.map(() => '?').join(',')})
         ORDER BY julianday(delivered_at), id`,
     )
-    .all(dogId, ...WAITING_KINDS).filter(row => !readPartnerBlock(db, dogId, String(row.to_dog))) as {
+    .all(dogId, ...WAITING_KINDS).filter(row => !readPartnerBlock(db, dogId, String(row.to_dog)) && !giftHiddenByTopics(db, {
+      id: String(row.id), kind: String(row.kind), payload: String(row.payload), fromDog: dogId, toDog: String(row.to_dog),
+    })) as {
     id: string
     kind: WaitingKind
     created_at: string
