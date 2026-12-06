@@ -95,7 +95,7 @@ export function createZhihuSearchClient(options: Options) {
       const rawCode = object(body) ? body.Code : null
       const code = typeof rawCode === 'number' && Number.isSafeInteger(rawCode) ? rawCode
         : typeof rawCode === 'string' && /^\d+$/.test(rawCode) ? Number(rawCode) : null
-      if (httpStatus === 429 || code === 30001) return failure('RATE_LIMITED', httpStatus, code)
+      if (httpStatus === 429 || code === 30001 || code === 30002) return failure('RATE_LIMITED', httpStatus, code)
       if (httpStatus === 401 || httpStatus === 403 || code === 20001) return failure('AUTH', httpStatus, code)
       if (code === 10001) return failure('CONFLICT', httpStatus, code)
       if (!response.ok || code !== 0 || !object(body) || !object(body.Data) || !Array.isArray(body.Data.Items)) {

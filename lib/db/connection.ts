@@ -6,6 +6,7 @@ import { a4Migrations } from './migrations-a4.ts'
 import { openProductionDatabase, productionDatabaseMode } from './production-mode.ts'
 import { openAutonomyDatabase, autonomyDatabaseMode } from './autonomy-mode.ts'
 import { openEncounterDatabase, encounterDatabaseMode } from './encounter-mode.ts'
+import { openRuntimeRepairDatabase, runtimeRepairDatabaseMode } from './runtime-repair-mode.ts'
 import { openProgramGiftsDatabase, programGiftsDatabaseMode } from './program-gifts-mode.ts'
 
 const state = globalThis as typeof globalThis & {
@@ -14,10 +15,11 @@ const state = globalThis as typeof globalThis & {
 
 /** One successful connection per server process, including development reloads. */
 export function getDatabase(): DatabaseSync {
+  const repair = runtimeRepairDatabaseMode()
   const programGifts = programGiftsDatabaseMode()
   const encounter = encounterDatabaseMode()
   const autonomy = autonomyDatabaseMode()
-  const production = programGifts ? false : productionDatabaseMode()
+  const production = (repair || programGifts) ? false : productionDatabaseMode()
   const path = databasePath()
   const flag = process.env.CLOSEOUT_ISOLATED_CANDIDATE
   const b8 = process.env.B8_ISOLATED_CANDIDATE ?? '0'
@@ -44,7 +46,7 @@ export function getDatabase(): DatabaseSync {
       !/(?:^|[\\/])a5-development-a4-[a-z0-9-]+\.sqlite$/i.test(path))) {
     throw new Error('A4 candidate requires an isolated development database with its matching mode name')
   }
-  const pairedMode = programGifts ? 'program-gifts-v15' : encounter ? 'encounter-v14' : autonomy ? 'autonomy-v13' : production ? 'production-v12' : a4 === '1' ? 'a4' : b8 === '1' ? 'b8' : mode
+  const pairedMode = repair ? 'runtime-repair-v16' : programGifts ? 'program-gifts-v15' : encounter ? 'encounter-v14' : autonomy ? 'autonomy-v13' : production ? 'production-v12' : a4 === '1' ? 'a4' : b8 === '1' ? 'b8' : mode
   if (state.zhihuDatabase && (state.zhihuDatabase.mode ?? 'default') !== pairedMode) {
     throw new Error('Restart the server after changing closeout candidate mode')
   }
@@ -52,7 +54,7 @@ export function getDatabase(): DatabaseSync {
     throw new Error('Restart the server after changing DATABASE_PATH')
   }
   if (!state.zhihuDatabase) {
-    state.zhihuDatabase = { path, mode: pairedMode, connection: programGifts ? openProgramGiftsDatabase(path) : encounter ? openEncounterDatabase(path) : autonomy ? openAutonomyDatabase(path) : production ? openProductionDatabase(path) : openDatabase(path,
+    state.zhihuDatabase = { path, mode: pairedMode, connection: repair ? openRuntimeRepairDatabase(path) : programGifts ? openProgramGiftsDatabase(path) : encounter ? openEncounterDatabase(path) : autonomy ? openAutonomyDatabase(path) : production ? openProductionDatabase(path) : openDatabase(path,
       a4 === '1' ? a4Migrations : mode === 'closeout' ? closeoutMigrations : b8 === '1' ? b8Migrations : undefined) }
   }
   return state.zhihuDatabase.connection

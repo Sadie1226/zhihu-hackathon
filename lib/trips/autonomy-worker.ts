@@ -1,3 +1,4 @@
+import { finalizeDegradedReturn, runtimeRepairAvailable } from './degraded-return.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { createB5ReturnPorts } from '../messages/return-adapter.ts'
@@ -122,8 +123,12 @@ export function createAutonomyWorker(db:DatabaseSync,options:Options={}) {
        const result=await createTripReturn(db,{...ports,now}).owner({tripId,dogId,request})
        phase=isTerminal(result.trip.status)?'done':'retry'
       }
-    }else{attempts++;errorCode=discovery.status}
-    if(phase==='retry'&&(attempts>=12||Date.parse(at)-Date.parse(String(task.started_at))>24*3600_000)){
+    }else{attempts++;errorCode=discovery.status
+      if(runtimeRepairAvailable(db) && returnIsDue(db,tripId,at)){
+       const ended=finalizeDegradedReturn(db,request,tripId,now);if(ended)phase='done'
+      }
+    }
+    if(!runtimeRepairAvailable(db)&&phase==='retry'&&(attempts>=12||Date.parse(at)-Date.parse(String(task.started_at))>24*3600_000)){
       const lifecycle=createTripService(db,{now,authorizeOwner(){
        // Recheck task capability inside the final lock through the executor boundary.
        if(!resolveTripOwnerContext(request,db,tripId))throw new Error('Lease or background permission lost')
@@ -132,7 +137,7 @@ export function createAutonomyWorker(db:DatabaseSync,options:Options={}) {
     }
    }catch(error){
     attempts++;errorCode=typeof error==='object'&&error&&'code' in error?String(error.code):'WORKER_ERROR'
-    if(attempts>=12){
+    if(!runtimeRepairAvailable(db)&&attempts>=12){
       try{
        const request=createBackgroundTripScope(db,{tripId,dogId,ownerId,leaseToken:task.token})
        createTripService(db,{now,authorizeOwner(){if(!resolveTripOwnerContext(request,db,tripId))throw new Error('Scope revoked')}})
@@ -142,6 +147,7 @@ export function createAutonomyWorker(db:DatabaseSync,options:Options={}) {
     }
    }
    if(phase==='retry')next=new Date(Date.parse(at)+Math.min(900_000,60_000*2**Math.min(attempts,4))).toISOString()
+   if(runtimeRepairAvailable(db) && phase==='retry' && !returnIsDue(db,tripId,at))next=new Date(Math.min(Date.parse(next),Date.parse(task.return_due_at))).toISOString()
    // Only the same lease can settle; a restarted successor owns its own state.
    db.prepare(`UPDATE trip_task SET state=?,attempts=?,next_attempt_at=?,lease_token=NULL,lease_until=NULL,last_error=?
      WHERE trip_id=? AND lease_token=?`).run(phase,attempts,next,errorCode,tripId,task.token)

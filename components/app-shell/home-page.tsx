@@ -11,15 +11,17 @@ import {
   A,
   cssVars,
 } from '@/components/v25/presentation'
+import { useTripSummary } from './use-trip-summary'
 import { useCurrentTrip } from './use-trip'
 import { TripActions } from './trip-actions'
 
 function Home() {
   const router = useRouter()
-  const { session, openPanel, features, bindings, reducedMotion } = useAppShell()
+  const { session, openPanel, features, bindings, reducedMotion, revisions } = useAppShell()
   const [openingKind, setOpeningKind] = useState<OpeningKind | null>(null)
   const dog = session!.dog!
   const { trip, loading, error, retry } = useCurrentTrip(dog.id)
+  const {summary}=useTripSummary(trip?.id,trip?.status,revisions.exchanges??0)
   const away = trip?.status === 'running'
   const returned = trip?.status === 'done'
   const status = loading
@@ -106,7 +108,7 @@ function Home() {
                   const content = (
                     <>
                       <img src={`${A}home/${id}.png`} alt="" />
-                      <span>{label}</span>
+                      <span>{label}{id==='mail' && summary && summary.unread>0 ? `（${summary.unread}）` : ''}</span>
                     </>
                   )
                   return href ? (

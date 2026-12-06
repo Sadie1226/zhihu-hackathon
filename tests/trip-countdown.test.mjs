@@ -47,7 +47,7 @@ test('independent real React countdown ticks on monotonic elapsed, resyncs focus
   await React.act(async()=>{window.dispatchEvent(new Event('focus'));await delay(0)})
   assert.match(node.textContent,/00:02/)
   await React.act(async()=>{elapsed=5000;tick()})
-  assert.match(node.textContent,/正在整理路上的发现/)
+  assert.match(node.textContent,/归来时间已到，正在确认旅途结果/)
   assert.doesNotMatch(node.textContent,/已归来|它回来了/)
   handler=(_,__,___,signal)=>{oldSignal=signal;return new Promise(resolve=>{releaseOld=resolve})}
   await React.act(async()=>{window.dispatchEvent(new Event('focus'));await delay(0)})

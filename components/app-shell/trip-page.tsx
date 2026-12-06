@@ -9,7 +9,9 @@ import { useCurrentTrip } from './use-trip'
 import { TripActions } from './trip-actions'
 import { api } from './shell'
 import { orderFinds } from './content-reader'
-import type { TripContent } from './ports'
+import type { TripContent, TripVisual } from './ports'
+import { useTripSummary } from './use-trip-summary'
+import { programTripSceneFor } from '@/lib/appearance/trip-scenes'
 import { actorPlacement } from '@/lib/appearance/trip-geometry'
 import { isTspfAssembly } from '@/contracts/assembly'
 import s from './shell.module.css'
@@ -63,7 +65,7 @@ function TripCountdown({ trip }: { trip: Trip }) {
   const seconds = snapshot?.tripId === trip.id ? snapshot.seconds : null
   const value = seconds === null ? '— : —' : `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
   return <div className={s.tripCountdown} role="timer" aria-live="off" aria-label="归来倒计时">
-    {failed ? <span>暂时没读到归来时间</span> : seconds === 0 ? <span>正在整理路上的发现…</span>
+    {failed ? <span>暂时没读到归来时间</span> : seconds === 0 ? <span>归来时间已到，正在确认旅途结果；若久未更新，请重新读取。</span>
       : <strong>{value}</strong>}
   </div>
 }
@@ -134,17 +136,19 @@ function StoredContent({ trip, normalReturn }: { trip: Trip; normalReturn: boole
 }
 
 function TripPageBody() {
-  const { session, bindings, reducedMotion } = useAppShell()
+  const { session, bindings, reducedMotion, revisions } = useAppShell()
   const { trip, loading, error, retry } = useCurrentTrip(session?.dog?.id)
+  const {summary,failed:summaryFailed}=useTripSummary(trip?.id,trip?.status,revisions.exchanges??0)
   const [archive, setArchive] = useState<string | null>(null)
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [sceneRetry, setSceneRetry] = useState(0)
   const returned = trip?.status === 'done'
   const interrupted = trip?.status === 'failed' || trip?.status === 'timeout'
   const visualFinds = useRead<Find[]>(trip?.id ?? '', trip?.status === 'done' ? bindings.readFinds : undefined)
-  const visual = returned && visualFinds.phase === 'ready' && bindings.resolveTripVisual
+  const legacyVisual = returned && visualFinds.phase === 'ready' && bindings.resolveTripVisual
     ? bindings.resolveTripVisual(visualFinds.value)
     : returned ? bindings.tripVisuals?.done : trip?.status === 'running' ? bindings.tripVisuals?.running : undefined
+  const visual: TripVisual | undefined = summary?.routeId ? programTripSceneFor(summary.routeId,trip!.id) : legacyVisual
   const scene = visual?.src ?? (returned ? bindings.tripScenes?.done : trip?.status === 'running' ? bindings.tripScenes?.running : undefined)
   const Dog = bindings.Dog
   const canvas = visual?.canvas ?? { width: 750, height: 640 }
@@ -172,10 +176,18 @@ function TripPageBody() {
     {trip?.status === 'running' && <section className={s.card} aria-label="在途等待">
       <h2>给路上的它一点时间</h2>
       <p>发现准备好后，它会带着见闻回来。</p>
+      {summary?.preparation==='retry' && <p role="status">部分资料暂时没有取得。归来时会保留已发生的相遇与发现。</p>}
       <Link href="/home">先回小屋坐一会儿</Link>
     </section>}
     {session?.dog && <TripActions key={`${session.dog.id}:${session.draftScope ?? ''}`}
       dogId={session.dog.id} trip={trip} disabled={loading || !!error} onChanged={retry} />}
+    {summaryFailed && <p role="alert">本趟相遇与资料状态暂时没读到。<button onClick={retry}>重新读取</button></p>}
+    {summary?.degradedReason && <section className={s.card} role="status"><h2>它已经回来了</h2><p>{summary.degradedReason==='QUOTA'?'今天的知乎搜索额度已用尽，这趟没有取得新的知乎资料。':'这趟暂未取得完整的知乎资料。'} 路上的实际相遇与已保存发现仍会保留。</p></section>}
+    {(returned || interrupted) && summary && <section className={s.card} aria-label="本趟相遇"><h2>路上遇见了谁</h2>
+      <p>{summary.encounter.status==='met'?`遇见了 ${summary.encounter.name}。`:summary.encounter.status==='empty'?'这趟没有遇见伙伴。':summary.encounter.status==='hidden'?'相关伙伴记录目前不可见。':'这趟相遇记录尚未确认。'}</p>
+      {(summary.gift.status==='waiting'||summary.gift.status==='delivered') && <p>送给伙伴的{summary.gift.name}：{summary.gift.status==='waiting'?'等待对方下一次出发收取。':'已经送达。'}</p>}
+      <Link href="/mailbox">看看来信{summary.unread>0?`（${summary.unread}条未读）`:''}</Link>
+    </section>}
     {returned && trip && <StoredContent key={trip.id} trip={trip} normalReturn={!error} />}
     {interrupted && trip && <>
       <button onClick={() => setArchive(previous => previous === trip.id ? null : trip.id)}>查看已保存记录</button>

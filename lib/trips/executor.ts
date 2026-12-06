@@ -17,6 +17,9 @@ import { seedIntentTripId } from './seed-event-scope.ts'
 import { createSeedTripRunner } from './seed-runner.ts'
 import { createTripService, isTerminal } from './service.ts'
 import { createTripEncounter } from '../social/encounter.ts'
+import { returnIsDue } from './autonomy-state.ts'
+import { runtimeRepairAvailable } from './degraded-return.ts'
+import { quotaAwareProvider } from './quota-provider.ts'
 import { createProgramJourney } from './program-items.ts'
 
 type Action = { action: 'create' } | { action: 'resume'; tripId: string; retryDiscovery?: boolean }
@@ -52,7 +55,7 @@ const missing = () => new TripError('NOT_FOUND', '这条记录不在这里')
 export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
   const finds = createFindStore(db, options)
   const compose = createTripDiscoveryComposer(db, options)
-  const search = createTripDiscoverySearch(db, options.provider, options)
+  const search = createTripDiscoverySearch(db, quotaAwareProvider(db, options.provider, options.now ?? (()=>new Date())), options)
 
   async function advance(input: Action, initial: Trip, intentId: string, stages: {
     get: () => Trip
@@ -160,9 +163,13 @@ export function createTripExecutor(db: DatabaseSync, options: Options = {}) {
         const programObservations = program.observations(trip.id, dogId, ownerId)
         const supplied = await options.ownerObservations?.(context)
         const observations = [...programObservations, ...(supplied ?? [])]
+        if (runtimeRepairAvailable(db) && returnIsDue(db,trip.id,(options.now?.()??new Date()).toISOString())) return compose(trip.id,request,{intentId,observations})
         if (options.offline) return compose(trip.id, request, { intentId, observations })
         const result = await search(trip.id, request, intentId)
-        if (!result.ok) return { status: 'search-error', error: result.error, alert: result.alert }
+        if (!result.ok) {
+          if(runtimeRepairAvailable(db)){ compose(trip.id,request,{intentId,observations});program.settle(trip.id,dogId,ownerId) }
+          return { status: 'search-error', error: result.error, alert: result.alert }
+        }
         if ('replay' in result) return { ...result.replay, status: 'complete', reasons: [] }
         const composition = compose(trip.id, request, { intentId, searchProofs: result.proofs, observations })
         return { ...composition, degradation: result.degradation }

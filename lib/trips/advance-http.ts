@@ -1,3 +1,4 @@
+import { finalizeDegradedReturn, runtimeRepairAvailable } from './degraded-return.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { resolveAuthContext, assertOwnedTrip } from '../auth/session.ts'
 import { createB5ReturnPorts } from '../messages/return-adapter.ts'
@@ -41,6 +42,10 @@ export function createTripAdvanceHandler(db: DatabaseSync, options: Options = {}
       const trip = db.prepare('SELECT dog_id FROM trip WHERE id=?').get(tripId)!
       const executor = createTripExecutor(db, options)
       const discovery = await executor.owner({ action: 'resume', tripId, dogId: String(trip.dog_id), request, retryDiscovery: true })
+      if(runtimeRepairAvailable(db) && discovery.status!=='complete' && discovery.trip.status==='running'){
+        const ended=finalizeDegradedReturn(db,request,tripId,options.now??(()=>new Date()))
+        if(ended)return Response.json({trip:ended,phase:'degraded-return'},{headers})
+      }
       if (discovery.status === 'search-error') {
         return Response.json({ code: discovery.error.code, detail: '路上的发现暂时没读到，可以重新读取。', retriable: true }, { status: 503, headers })
       }
