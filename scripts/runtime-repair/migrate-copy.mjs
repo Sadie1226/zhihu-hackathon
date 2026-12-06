@@ -9,7 +9,7 @@ import { runtimeRepairMigrations } from '../../lib/db/migrations-runtime-repair.
 // Run on a consistently backed-up, stopped-writer snapshot. Never upgrade its source.
 const [sourceArg, targetArg, ...extra] = process.argv.slice(2)
 if (!sourceArg || !targetArg || extra.length) {
-  throw new Error('Usage: node scripts/runtime-repair/migrate-copy.mjs V15-SNAPSHOT.sqlite NEW-V16.sqlite')
+  throw new Error('Usage: node scripts/runtime-repair/migrate-copy.mjs V12-TO-V15-SNAPSHOT.sqlite NEW-V16.sqlite')
 }
 const source = realpathSync(sourceArg), target = resolve(targetArg)
 if (source.toLowerCase() === target.toLowerCase() ||
@@ -23,7 +23,7 @@ if (['-wal', '-shm', '-journal'].some(suffix => existsSync(source + suffix))) {
 const snapshot = readFileSync(source)
 assert(snapshot.length >= 100 && snapshot.subarray(0, 16).toString('binary') === 'SQLite format 3\0', 'Invalid SQLite snapshot')
 const identifiedVersion = snapshot.readUInt32BE(60)
-assert([15].includes(identifiedVersion), 'Only explicitly identified v15 snapshots are supported')
+assert([12,13,14,15].includes(identifiedVersion), 'Only explicitly identified v12-v15 snapshots are supported')
 assert.equal(snapshot.readUInt32BE(68), APPLICATION_ID, 'Snapshot belongs to another application')
 const sourceHash = createHash('sha256').update(snapshot).digest('hex')
 const quoted = name => '"' + name.replaceAll('"', '""') + '"'
@@ -43,7 +43,7 @@ let receipt
 try {
   db.exec('PRAGMA foreign_keys=ON')
   sourceVersion = Number(db.prepare('PRAGMA user_version').get().user_version)
-  assert([15].includes(sourceVersion), 'Only explicitly identified v15 snapshots are supported')
+  assert([12,13,14,15].includes(sourceVersion), 'Only explicitly identified v12-v15 snapshots are supported')
   assert.equal(Number(db.prepare('PRAGMA application_id').get().application_id), APPLICATION_ID)
   integrity(db)
   const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name)
@@ -58,7 +58,7 @@ try {
   }
 
   for (const table of ['trip_degraded_return', 'search_quota_hold']) {
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM ' + table).get().n, 0, 'Historical journeys must not get program gifts')
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM ' + table).get().n, 0, 'New runtime records start empty')
   }
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
   receipt = { source, target, sourceVersion, targetVersion: 16, oldTablesCompared: tables.length,

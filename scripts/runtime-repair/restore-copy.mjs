@@ -13,7 +13,7 @@ if (!sourceArg || !receiptArg || !targetArg || extra.length) {
 const source = realpathSync(sourceArg), target = resolve(targetArg)
 const receipt = JSON.parse(readFileSync(receiptArg, 'utf8'))
 const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex')
-assert(receipt.targetVersion === 16 && [15].includes(receipt.sourceVersion) && receipt.sourceTouched === false,
+assert(receipt.targetVersion === 16 && [12,13,14,15].includes(receipt.sourceVersion) && receipt.sourceTouched === false,
   'A verified v15 migration receipt is required')
 assert.equal(hash(source), receipt.sourceSha256, 'Original snapshot hash does not match migration pair')
 assert(!['-wal', '-shm', '-journal'].some(suffix => existsSync(source + suffix)), 'Original snapshot must be offline')
@@ -30,7 +30,7 @@ try {
   assert.equal(restored.prepare('PRAGMA foreign_key_check').all().length, 0)
 } finally { restored.close() }
 const proof = { sourceVersion: receipt.sourceVersion, targetVersion: receipt.sourceVersion, sourceTouched: false,
-  restoredFromOriginal: true, pairedApplicationMode: {15:'program-gifts-v15'}[receipt.sourceVersion],
+  restoredFromOriginal: true, pairedApplicationMode: {12:'production-v12',13:'autonomy-v13',14:'encounter-v14',15:'program-gifts-v15'}[receipt.sourceVersion],
   sourceSha256: receipt.sourceSha256, restoredSha256: hash(target), integrity: 'ok', foreignKeys: 0 }
 writeFileSync(target + '.restore.json', JSON.stringify(proof, null, 2), { flag: 'wx', mode: 0o600 })
 console.log(JSON.stringify(proof))

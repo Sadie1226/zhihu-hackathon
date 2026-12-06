@@ -1,0 +1,25 @@
+[Unit]
+Description=Kanshan autonomous trip worker
+After=network-online.target kanshan.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kanshan
+Group=kanshan
+WorkingDirectory=/opt/kanshan/current
+EnvironmentFile=/etc/kanshan.env
+ExecStart=/usr/local/bin/node scripts/autonomy/worker.mjs
+Restart=on-failure
+RestartSec=15
+KillSignal=SIGTERM
+TimeoutStopSec=180
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kanshan
+
+[Install]
+WantedBy=multi-user.target

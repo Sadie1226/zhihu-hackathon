@@ -1,4 +1,5 @@
 'use client'
+import { journeyCopy } from '@/lib/appearance/journey-copy'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -31,7 +32,7 @@ function ExchangeText({ item }: { item: Exchange }) {
   const p = item.payload
   const text = p.kind === 'gift' ? p.note : p.kind === 'find' ? p.findExcerpt : p.kind === 'greeting' ? p.line : p.message
   const source = p.kind === 'find' ? safeSource(p.sourceUrl) : undefined
-  return <><p className={s.text}>{text || '这份心意没有附言。'}</p>
+  return <><p className={s.text}>{(p.kind === 'gift' && text ? journeyCopy(text) : text) || '这份心意没有附言。'}</p>
     {(p.kind === 'gift' || p.kind === 'find') && <p className={s.muted}>{p.sourceMode === 'fixture' ? '示例内容' : p.sourceMode === 'cache' ? '来自先前保存的发现' : p.sourceMode === 'live' ? '来自一次知乎发现' : '来源信息未提供'}</p>}
     {source && <a href={source} target="_blank" rel="noopener noreferrer">阅读原文</a>}</>
 }

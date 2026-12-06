@@ -12,6 +12,7 @@ import { orderFinds } from './content-reader'
 import type { TripContent, TripVisual } from './ports'
 import { useTripSummary } from './use-trip-summary'
 import { programTripSceneFor } from '@/lib/appearance/trip-scenes'
+import { journeyCopy } from '@/lib/appearance/journey-copy'
 import { actorPlacement } from '@/lib/appearance/trip-geometry'
 import { isTspfAssembly } from '@/contracts/assembly'
 import s from './shell.module.css'
@@ -111,20 +112,20 @@ function StoredContent({ trip, normalReturn }: { trip: Trip; normalReturn: boole
     <h2>{normalReturn ? '这趟带回来的' : '已保存的记录'}</h2>
     <section aria-label="归来分享">
       <ReadNotice phase={message.phase} label="分享" retry={() => setMessageRevision(v => v + 1)} />
-      {message.phase === 'ready' && (actualMessage ? <blockquote>{actualMessage.text}
+      {message.phase === 'ready' && (actualMessage ? <blockquote>{journeyCopy(actualMessage.text)}
         {actualMessage.mentionsFindId && finds.phase === 'ready' && finds.value.some(f => f.id === actualMessage.mentionsFindId) &&
           <> <a href={`#find-${encodeURIComponent(actualMessage.mentionsFindId)}`}>看看这条发现</a></>}
       </blockquote> : <p>这次还没有留下分享。</p>)}
-      {actualMessage && <p className={s.muted}>这句分享由已保存的发现按规则整理。</p>}
+      {actualMessage && <p className={s.muted}>它把路上的见闻记成了一句话。</p>}
     </section>
     <section aria-label="发现列表">
       <ReadNotice phase={finds.phase} label="发现" retry={() => setFindRevision(v => v + 1)} />
       {finds.phase === 'ready' && <div className={s.finds}>
         {orderFinds(finds.value, actualMessage?.mentionsFindId).map(find => <article key={find.id} id={`find-${encodeURIComponent(find.id)}`}>
-          <h3>{find.title}</h3>
+          <h3>{find.kind==='zhihu'?find.title:journeyCopy(find.title)}</h3>
           {find.kind === 'zhihu' && <p className={s.source}>来源：{find.sourceMode === 'live' ? '本次读取' : find.sourceMode === 'cache' ? '缓存' : find.sourceMode === 'fixture' ? '示例资料' : '来源待核对'}</p>}
           {find.assetPath && <img src={find.assetPath} alt="" onError={event => { event.currentTarget.hidden = true }} />}
-          {find.excerpt && <details><summary>查看发现内容</summary><p className={s.findExcerpt}>{find.excerpt}</p></details>}
+          {find.excerpt && <details><summary>查看发现内容</summary><p className={s.findExcerpt}>{find.kind==='zhihu'?find.excerpt:journeyCopy(find.excerpt)}</p></details>}
           {safeLink(find.sourceUrl) && <a href={safeLink(find.sourceUrl)} target="_blank" rel="noreferrer">阅读原文 ↗</a>}
         </article>)}
         {finds.value.length === 0 && <p>这次没有可展示的发现。</p>}
@@ -172,7 +173,7 @@ function TripPageBody() {
     {trip?.status === 'running' && !error && <TripCountdown key={trip.id} trip={trip} />}
     </div>
     {scene && sceneError === scene && <p role="alert">场景暂时没载入。<button onClick={() => setSceneRetry(v => v + 1)}>重试场景</button></p>}
-    {scene && visual?.illustrative && <p className={s.muted}>示意背景 · 不代表本趟实际地点</p>}
+    {scene && visual?.illustrative && <p className={s.muted}>看山的小世界 · 旅途插画</p>}
     {trip?.status === 'running' && <section className={s.card} aria-label="在途等待">
       <h2>给路上的它一点时间</h2>
       <p>发现准备好后，它会带着见闻回来。</p>

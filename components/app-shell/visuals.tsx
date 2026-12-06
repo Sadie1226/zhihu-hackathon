@@ -64,5 +64,6 @@ export function DogArt({
 }
 export function TestBadge() {
   const { session } = useAppShell()
+  if(session?.provider!=='development')return null
   return <p className={s.testBadge}>{identityCopy(session?.provider).badge}</p>
 }

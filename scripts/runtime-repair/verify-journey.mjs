@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { planJourneyInput } from '../program-gifts/journey-input.mjs'
 import { PROGRAM_ITEM_CATALOG } from '../../lib/trips/program-item-catalog.ts'
+import { journeyCopy } from '../../lib/appearance/journey-copy.ts'
 
 // Producer acceptance deliberately uses adoption and trip HTTP, never fixture writes.
 const out = resolve(process.env.A15_VALIDATION_DIR ?? '.local/a15-validation')
@@ -182,7 +183,7 @@ try {
   await recipientPage.getByRole('button', { name: '收到的礼物', exact: true }).click()
   const giftCard = recipientPage.getByRole('article').filter({ has: recipientPage.getByRole('heading', { name: payload.giftName, exact: true }) })
   await giftCard.waitFor()
-  check('journal displays same persisted gift name and note', (await giftCard.innerText()).includes(payload.note))
+  check('journal displays persisted gift name and presentation note', (await giftCard.innerText()).includes(journeyCopy(payload.note)))
   check('unmatched icon falls back to truthful text without generic pouch', payload.imagePath !== null || await giftCard.locator('img').count() === 0)
   await recipientPage.screenshot({ path: join(out, 'gift-journal-390.png'), fullPage: true, animations: 'disabled' })
   await recipientPage.getByRole('button', { name: /^来往/ }).click()

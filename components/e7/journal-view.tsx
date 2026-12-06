@@ -1,4 +1,5 @@
 'use client'
+import { journeyCopy } from '@/lib/appearance/journey-copy'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -486,7 +487,7 @@ export function JournalView({ embedded = false, initialTab = 'trips', onBack, do
             {item.payload.kind === 'gift' && giftThumbnail(item.payload.imagePath) && <div className={s.giftArt}>
               <img src={giftThumbnail(item.payload.imagePath)!} alt="" width="68" height="80" />
             </div>}
-            {item.payload.kind === 'gift' && item.payload.note && <p className={s.text}>{item.payload.note}</p>}
+            {item.payload.kind === 'gift' && item.payload.note && <p className={s.text}>{journeyCopy(item.payload.note)}</p>}
             <p className={s.muted}>{item.payload.kind === 'gift' ? provenanceNote(item.payload.sourceMode, item.payload.sourceFindId) : '来源信息未提供'}</p>
           </article>)}</div>)}
       </section>}
@@ -527,7 +528,7 @@ function TripDetail({ detail, onRetry }: { detail: TripDetailState | null; onRet
     {detail.messageError
       ? <p className={s.muted}>归来话暂时读不到。<button disabled={detail.retrying} onClick={onRetry}>重新读取归来话</button></p>
       : message
-        ? <blockquote className={s.quote}>{message}</blockquote>
+        ? <blockquote className={s.quote}>{journeyCopy(message)}</blockquote>
         : <p className={s.muted}>这一趟没有留下归来话。</p>}
     </section>
     <h3 className={s.groupHeading}>这趟的发现</h3>
@@ -539,9 +540,9 @@ function TripDetail({ detail, onRetry }: { detail: TripDetailState | null; onRet
         : <>
           <p className={s.muted}>这一趟记下 {detail.finds.length} 条发现</p>
           <ul className={s.finds}>{detail.finds.map(find => <li key={find.id}>
-            <strong>{find.title}</strong>
+            <strong>{find.kind === 'zhihu' ? find.title : journeyCopy(find.title)}</strong>
             <span className={s.muted}>{provenanceNote(find.sourceMode)}</span>
-            {find.excerpt && <span className={s.text}>{find.excerpt}</span>}
+            {find.excerpt && <span className={s.text}>{find.kind === 'zhihu' ? find.excerpt : journeyCopy(find.excerpt)}</span>}
             {find.kind === 'zhihu' && safeSource(find.sourceUrl) && <a href={safeSource(find.sourceUrl)} target="_blank" rel="noopener noreferrer">阅读原文</a>}
           </li>)}</ul>
         </>}

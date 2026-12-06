@@ -42,7 +42,7 @@ export function Frame({
         </header>
         {step !== 'home' && <nav id="steps" aria-label="领养步骤">
           <strong className="step-caption">领养流程 · 当前：{['知乎授权', '名字兴趣', '性格倾向', '三个词', '穿搭', '成为伙伴', '小屋'][steps.indexOf(step)]}</strong>
-          {[
+          {session?.provider === 'development' && [
             '知乎授权',
             '名字兴趣',
             '性格倾向',
