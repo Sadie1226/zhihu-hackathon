@@ -1,6 +1,7 @@
 @font-face {
   font-family: Kanshan;
-  src: url('/assets/a5-v25/kanshan-pixel-v18.ttf');
+  src: url('/assets/a5-v25/kanshan-journal-complete-v1.woff2') format('woff2');
+  font-display: swap;
 }
 .page {
   max-width: 1100px;
@@ -8,7 +9,7 @@
   padding: 28px 24px 48px;
   line-height: 1.7;
   color: #43392d;
-  font-family: system-ui, sans-serif;
+  font-family: Kanshan, 'Microsoft YaHei', sans-serif;
 }
 .page h1 {
   font-family: Kanshan, system-ui;
@@ -339,6 +340,10 @@
 .finds {
   display: grid;
   gap: 16px;
+}
+.findExcerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .finds article {
   border-bottom: 1px solid #d4c5ab;

@@ -124,7 +124,7 @@ function StoredContent({ trip, normalReturn }: { trip: Trip; normalReturn: boole
           <h3>{find.title}</h3>
           {find.kind === 'zhihu' && <p className={s.source}>来源：{find.sourceMode === 'live' ? '本次读取' : find.sourceMode === 'cache' ? '缓存' : find.sourceMode === 'fixture' ? '示例资料' : '来源待核对'}</p>}
           {find.assetPath && <img src={find.assetPath} alt="" onError={event => { event.currentTarget.hidden = true }} />}
-          {find.excerpt && <details><summary>查看发现内容</summary><p>{find.excerpt}</p></details>}
+          {find.excerpt && <details><summary>查看发现内容</summary><p className={s.findExcerpt}>{find.excerpt}</p></details>}
           {safeLink(find.sourceUrl) && <a href={safeLink(find.sourceUrl)} target="_blank" rel="noreferrer">阅读原文 ↗</a>}
         </article>)}
         {finds.value.length === 0 && <p>这次没有可展示的发现。</p>}
