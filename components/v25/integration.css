@@ -117,6 +117,25 @@
 [data-v25] .stationery-copy > div { display: block; }
 [data-v25] .skip { position: absolute; top: 8px; left: 8px; transform: translateY(-200%); z-index: 100; background: var(--bg); }
 [data-v25] .skip:focus { transform: none; }
+[data-v25] .home-dock .dock-route { position: relative; }
+[data-v25] .home-dock .dock-route > .dock-label { white-space: nowrap; flex: none; }
+[data-v25] .home-dock .dock-route > .dock-unread {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  font: 12px/1 KanshanComplete, sans-serif;
+  color: #68492f;
+  background: #fff8e8;
+  border: 1px solid #987453;
+  white-space: nowrap;
+  pointer-events: none;
+}
 /* Keep overrides after the source theme and dialog font shorthand. */
 [data-v25], [data-v25] .v25-dialog { font-family: KanshanComplete, 'Microsoft YaHei', sans-serif; }
 [data-v25] .outfit-option { justify-content: flex-start; }

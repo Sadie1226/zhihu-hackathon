@@ -108,7 +108,8 @@ function Home() {
                   const content = (
                     <>
                       <img src={`${A}home/${id}.png`} alt="" />
-                      <span>{label}{id==='mail' && summary && summary.unread>0 ? `（${summary.unread}）` : ''}</span>
+                      <span className="dock-label">{label}</span>
+                      {id==='mail' && summary && summary.unread>0 && <small className="dock-unread" aria-label={`${summary.unread}条未读来信`}>{summary.unread>99?'99+':summary.unread}</small>}
                     </>
                   )
                   return href ? (
